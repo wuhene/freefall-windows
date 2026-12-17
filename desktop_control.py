@@ -188,6 +188,7 @@ class ScreenBackend:
         # LiveAgent can skip unchanged pixels or be waiting for its next send slot.
         if frame.jpeg == self.frame.jpeg and not s.live.frame_held(self.frame):
             frame = self.frame
+        focused = None
         if not data.get("preview"):
             control = data.get("control") is True
             if control and data.get("windowToken"):
@@ -213,7 +214,7 @@ class ScreenBackend:
                 if not await switch_application(s, data, action, value):
                     raise RuntimeError("无法确认应用已在前台，请手动打开后重试。" if data.get("zh") else
                                        "Could not verify the foreground app. Open it manually and retry.")
-                print(("已切换到 " if data.get("zh") else "Switched to ") + value, flush=True)
+                focused = value
                 text = (
                     f"Windows has already opened {value}. Do not launch it again or use the Start menu. "
                     "If the user only wanted the app open, finish immediately without any further action. "
@@ -221,12 +222,27 @@ class ScreenBackend:
                     "For reading requests never send or edit messages. "
                     "Report only what you actually see in the user's language. Original request: " + text
                 )
-            before = s.ring.newest().seq
-            fresh = await s.ring.wait_for(lambda f: f.seq > before, timeout=6)
-            if not fresh or s.live.frame_held(fresh):
-                raise RuntimeError("No fresh screen after handoff")
-        await s.start(text, user=True, provider=s.cfg.provider)
-        await s.job
+            # A capture already in flight at activation may still show the preceding window.
+            for _ in range(2 if focused else 1):
+                before = s.ring.newest().seq
+                fresh = await s.ring.wait_for(lambda f: f.seq > before, timeout=6)
+                if not fresh or s.live.frame_held(fresh):
+                    raise RuntimeError("No fresh screen after handoff")
+            if focused:
+                if not await request_window(data, "verify", focused):
+                    raise RuntimeError("前台窗口已变化，已暂停操作" if data.get("zh") else "Foreground changed, stopped")
+                print(("前台已核实 · " if data.get("zh") else "Foreground verified · ") + focused, flush=True)
+        if focused and s.cfg.provider.startswith("harness:"):
+            provider = get_provider(s.cfg.provider, s.cfg)
+            provider.foreground = focused
+        else:
+            provider = None
+        try:
+            await s.start(text, user=True, provider=s.cfg.provider)
+            await s.job
+        finally:
+            if provider:
+                provider.foreground = None
 
 
 async def attach(session, data):

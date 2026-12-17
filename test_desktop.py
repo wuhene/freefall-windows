@@ -127,6 +127,21 @@ class DesktopTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 asyncio.run(decide(cfg, "same words", object(), False))
 
+    def test_harness_foreground_only_on_first_frame(self):
+        m = runpy.run_path(str(Path(__file__).with_name("harness.py")))
+        provider = m["HarnessProvider"](None, {}, "off")
+        provider.foreground = "Demo"
+        provider.complete = AsyncMock(return_value='done "ok"')
+
+        async def submit():
+            for _ in range(2):
+                _ = [s async for s in provider.stream([], images=[MagicMock(jpeg=b"abc")])]
+
+        asyncio.run(submit())
+        texts = [call.args[0][-1]["text"] for call in provider.complete.await_args_list]
+        self.assertIn('foreground application immediately before this task: "Demo"', texts[0])
+        self.assertNotIn("foreground application", texts[1])
+
     def test_harness_discards_markup_before_retry(self):
         m = runpy.run_path(str(Path(__file__).with_name("harness.py")))
         p = m["HarnessProvider"](None, {}, None)

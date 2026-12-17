@@ -96,6 +96,7 @@ class HarnessProvider:
         self.lock = asyncio.Lock()
         self.proc = self.temp = None
         self.number = 0
+        self.foreground = None
         self.timing = StreamTiming()
 
     async def stream(self, messages, *, images=(), tools=(), max_tokens=800):
@@ -108,6 +109,16 @@ class HarnessProvider:
                 "or toggling the control that displays it. Do not repeat navigation already completed. "
                 "If the requested item cannot be identified, ask which one rather than guessing. "
                 "Follow the response format required by the system message."
+            )
+        if images and self.foreground:
+            foreground, self.foreground = self.foreground, None
+            text += (
+                "\n\nWindows verified the foreground application immediately before this task: "
+                + json.dumps(foreground, ensure_ascii=False)
+                + ". Switching to this app is COMPLETE. The original request includes that completed step. "
+                "Do not use Alt+Tab or relaunch to reach it again. Work from the latest image inside this app. "
+                "If content is loading, wait for a fresh frame. If the requested information is visible, "
+                "report it directly. If a different app is required later, follow the user's request."
             )
         blocks = [
             dict(

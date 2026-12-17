@@ -123,7 +123,8 @@ class ActivitySocket:
         if packet.get("type") == "say":
             print(packet["data"].get("text", ""), flush=True)
         if packet.get("type") == "confirm.request":
-            prefix = "Auto-approved / 自主执行 · " if self.autonomous else "Blocked / 已拦截 · "
+            prefix = ("Auto-approved / 自主执行 · " if self.autonomous else
+                      "Blocked / 已拦截（自主执行未开启） · ")
             print(prefix + packet["data"]["summary"], flush=True)
         if packet.get("type") == "computer.commands":
             for cmd in packet["data"]["cmds"]:
@@ -359,6 +360,15 @@ async def desktop(cfg, data, controller, *, fixture=False):
             task = data["task"]
             while task:
                 sockets[0].error = sockets[0].last_done = None
+                if data.get("control"):
+                    enabled = autonomous and session.owner and session.mode == "drive" and not session.confirmations
+                    if enabled != autonomous:
+                        raise RuntimeError("Desktop permission mismatch / 桌面会话权限不一致，请重启客户端")
+                    if data.get("zh"):
+                        print("桌面接管 · 自主执行已开启" if enabled else "桌面接管 · 自主执行未开启，需确认的操作会被拦截", flush=True)
+                    else:
+                        print("Desktop control · Auto-approve on" if enabled else
+                              "Desktop control · Auto-approve off, confirmations will be blocked", flush=True)
                 await asyncio.wait_for(backend.send_text(task), 150)
                 if sockets[0].error:
                     raise RuntimeError(sockets[0].error)
