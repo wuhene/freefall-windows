@@ -46,16 +46,43 @@ class DesktopTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("real provider", result.stdout)
 
-    def test_desktop_questions_do_not_drive(self):
-        m = runpy.run_path(str(Path(__file__).with_name("desktop_control.py")))
-        run = m["run"]
-        with patch.dict(
-            run.__globals__, capture=MagicMock(return_value=(object(), None)), answer=AsyncMock(), Desktop=MagicMock()
-        ) as env:
-            asyncio.run(run(None, {"control": True, "task": "看我屏幕现在是什么"}))
-            asyncio.run(run(None, {"control": False, "task": "Click the icon"}))
-            env["Desktop"].assert_not_called()
-            self.assertEqual(env["answer"].await_count, 2)
+    def test_model_decides_with_the_same_request(self):
+        run = runpy.run_path(str(Path(__file__).with_name("desktop_control.py")))["run"]
+        frame = MagicMock(width=640, height=480)
+        desktop = MagicMock()
+        desktop.return_value.drive = AsyncMock()
+        decide = AsyncMock(side_effect=[("answer", "Which repository?"), ("act", "")])
+        data = {"task": "打开github，看看多少star了", "control": True}
+        with (
+            patch.dict(run.__globals__, capture=MagicMock(return_value=(frame, None)), decide=decide, Desktop=desktop),
+            patch("builtins.print"),
+        ):
+            asyncio.run(run(None, data))
+            desktop.assert_not_called()
+            asyncio.run(run(None, data))
+            desktop.return_value.drive.assert_awaited_once_with(data["task"])
+            decide.assert_awaited_with(None, data["task"], frame, True)
+
+    def test_read_only_mode_rejects_action(self):
+        decision = runpy.run_path(str(Path(__file__).with_name("desktop_control.py")))["decision"]
+        with self.assertRaises(RuntimeError):
+            decision("ACT", False)
+        self.assertEqual(decision('say "answer"', True), ("answer", "answer"))
+
+    def test_harness_discards_markup_before_retry(self):
+        m = runpy.run_path(str(Path(__file__).with_name("harness.py")))
+        p = m["HarnessProvider"](None, {}, None)
+        markup = '<｜DSML｜invoke name="web_fetch">'
+
+        async def collect():
+            return [piece async for piece in p.stream([])]
+
+        p.complete = AsyncMock(side_effect=[markup, 'say "visible answer"'])
+        self.assertEqual(asyncio.run(collect()), ['say "visible answer"'])
+        p.complete = AsyncMock(return_value=markup)
+        with self.assertRaises(m["ProviderError"]):
+            asyncio.run(collect())
+        self.assertEqual(p.complete.await_count, 2)
 
     def test_windows_input_mapping(self):
         m = runpy.run_path(str(Path(__file__).with_name("desktop_control.py")))

@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import json
+import re
 import tempfile
 import uuid
 import winreg
@@ -78,6 +79,10 @@ async def exchange(proc, number, method, params):
     raise ProviderError("Harness SDK exited before replying")
 
 
+def has_tool_markup(text):
+    return bool(re.search(r"<[^>\n]{0,20}(?:DSML|tool_calls?\b|function_calls?\b|invoke\s+name\s*=)", text, re.I))
+
+
 class HarnessProvider:
     name = "harness:deepseek-flash"
     supports_images = True
@@ -102,6 +107,25 @@ class HarnessProvider:
             for frame in images
         ]
         blocks.append(dict(type="text", text=text))
+        for attempt in range(2):
+            reply = await self.complete(blocks)
+            if not has_tool_markup(reply):
+                self.timing.mark_token()
+                yield reply
+                self.timing.mark_done()
+                return
+            if not attempt:
+                blocks.append(
+                    dict(
+                        type="text",
+                        text="Your prior reply was an unusable tool call. Tools and web browsing are unavailable. Return only the requested plain response format. No DSML or XML. Never pretend a lookup was performed.",
+                    )
+                )
+        raise ProviderError(
+            "Harness returned a tool request instead of an answer. 模型未给出有效回复，工具请求未执行。"
+        )
+
+    async def complete(self, blocks):
         with tempfile.TemporaryDirectory(prefix="freefall-") as cwd:
             patch = Path(cwd) / "preview.yml"
             patch.write_text(json.dumps(PATCH), encoding="utf-8")
@@ -144,6 +168,4 @@ class HarnessProvider:
                 await proc.wait()
         if not replies:
             raise ProviderError("No Harness reply. Check your DeepSeek account and quota.")
-        self.timing.mark_token()
-        yield "\n".join(replies)
-        self.timing.mark_done()
+        return "\n".join(replies)

@@ -6,5 +6,6 @@ Each version has its own directory with bilingual notes. Download portable files
 
 | Version / 版本 | Windows x64 | Notes / 说明 |
 | --- | --- | --- |
+| v0.2.1 | [ZIP](https://github.com/wuhene/freefall-windows/releases/download/v0.2.1/Freefall-Windows-x64-v0.2.1.zip) | [Model-directed tasks / 模型判断任务意图](v0.2.1/README.md) |
 | v0.2.0 | [ZIP](https://github.com/wuhene/freefall-windows/releases/download/v0.2.0/Freefall-Windows-x64-v0.2.0.zip) | [Desktop control and voice / 桌面接管和语音](v0.2.0/README.md) |
 | v0.1.0 | [ZIP](https://github.com/wuhene/freefall-windows/releases/download/v0.1.0/Freefall-Windows-x64-v0.1.0.zip) | [Windows app control / Windows 应用操控](v0.1.0/README.md) |

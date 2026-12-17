@@ -33,25 +33,14 @@ partial class Desktop
         }
         if (realTask)
         {
-            Log("› " + task);
-            if (control)
+            if (!SetWindowDisplayAffinity(mainHandle, 0x11))
             {
-                try
-                {
-                    if (TryOpenApplication(task))
-                    {
-                        prompt.Clear();
-                        return;
-                    }
-                }
-                catch (Exception e)
-                {
-                    Log(e.Message);
-                    return;
-                }
+                Log(T("Cannot exclude this window from capture. No image sent.",
+                      "无法从截屏中排除本窗口，本次未发送图片。"));
+                return;
             }
+            Log("› " + task);
             prompt.Clear();
-            window.WindowState = WindowState.Minimized;
             ShowPanel(T("Reading screen…", "正在读取屏幕…"), true);
         }
         cancelled = false;
@@ -59,8 +48,7 @@ partial class Desktop
         Log(names[vendor.SelectedIndex] + "  ·  " + (test ? T("Connection test", "连接测试") : p.model));
         bool ok = false;
         string reply = "";
-        if (realTask)
-            await Task.Delay(380);
+
         try
         {
             if (cancelled)
@@ -77,15 +65,38 @@ partial class Desktop
                 // The child waits on stdin until the process tree is bound to this window.
                 job = NewJob(proc);
                 var errors = proc.StandardError.ReadToEndAsync();
-                var request = new { p.vendor,    p.model, p.url,    p.key,   task = task,
-                                    test = test, zh = zh, p.effort, control, preview };
+                var windowToken = Guid.NewGuid().ToString("N");
+                var request = new { p.vendor, p.model,  p.url,   p.key,   task = task, test = test,
+                                    zh = zh,  p.effort, control, preview, windowToken };
                 byte[] bytes = Encoding.UTF8.GetBytes(json.Serialize(request) + "\n");
                 await proc.StandardInput.BaseStream.WriteAsync(bytes, 0, bytes.Length);
-                proc.StandardInput.BaseStream.Close();
+                await proc.StandardInput.BaseStream.FlushAsync();
                 string line;
                 while ((line = await proc.StandardOutput.ReadLineAsync()) != null)
                 {
-                    if (test && p.vendor == "chatgpt" && line.StartsWith("EFFORTS="))
+                    if (control && line.StartsWith(windowToken, StringComparison.Ordinal))
+                    {
+                        var action = json.Deserialize<string[]>(line.Substring(windowToken.Length));
+                        bool accepted = false;
+                        if (!cancelled && action[0] == "minimize")
+                        {
+                            window.WindowState = WindowState.Minimized;
+                            await Task.Delay(380);
+                            accepted = !cancelled;
+                        }
+                        else if (!cancelled && action[0] == "launch" &&
+                                 task.IndexOf(action[1], StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            accepted = TryOpenApplication(action[1]);
+                        }
+                        if (!cancelled)
+                        {
+                            var ack = Encoding.ASCII.GetBytes(accepted ? "ok\n" : "no\n");
+                            await proc.StandardInput.BaseStream.WriteAsync(ack, 0, ack.Length);
+                            await proc.StandardInput.BaseStream.FlushAsync();
+                        }
+                    }
+                    else if (test && p.vendor == "chatgpt" && line.StartsWith("EFFORTS="))
                         levels = json.Deserialize<System.Collections.Generic.Dictionary<string, string[]>>(
                             line.Substring(8));
                     else if (test && p.vendor == "chatgpt" && line.StartsWith("MODELS="))
@@ -123,6 +134,8 @@ partial class Desktop
         }
         finally
         {
+            if (realTask)
+                SetWindowDisplayAffinity(mainHandle, 0);
             ReleaseJob();
             string result = cancelled ? T("Stopped", "已停止") : ok ? T("Completed", "已完成") : T("Failed", "失败");
             SetBusy(false, result);

@@ -9,12 +9,8 @@ partial class Desktop
 {
     // Only an exact, user-entered Start menu name can launch a local executable.
     // Never interpret model output as a path, shell command, URI or argument.
-    bool TryOpenApplication(string task)
+    bool TryOpenApplication(string name)
     {
-        string name = null;
-        foreach (var prefix in new[] { "打开", "启动", "open ", "launch " })
-            if (task.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                name = task.Substring(prefix.Length).Trim().TrimEnd('。');
         if (String.IsNullOrWhiteSpace(name) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             return false;
         string link = null;
@@ -62,9 +58,6 @@ partial class Desktop
                 new ProcessStartInfo(path) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(path) }))
             {
             }
-            Log(T("Launch requested · ", "已请求启动 · ") + name);
-            ShowPanel(T("Launched · ", "已启动 · ") + name, false);
-            SetBusy(false, T("Completed", "已完成"));
         }
         return true;
     }
