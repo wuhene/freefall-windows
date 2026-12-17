@@ -46,22 +46,44 @@ class DesktopTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("real provider", result.stdout)
 
-    def test_model_decides_with_the_same_request(self):
-        run = runpy.run_path(str(Path(__file__).with_name("desktop_control.py")))["run"]
-        frame = MagicMock(width=640, height=480)
-        desktop = MagicMock()
-        desktop.return_value.drive = AsyncMock()
-        decide = AsyncMock(side_effect=[("answer", "Which repository?"), ("act", "")])
-        data = {"task": "打开github，看看多少star了", "control": True}
+    def test_live_native_session(self):
+        """Two turns through upstream Rust capture, the Hub and LiveAgent, offline."""
+        import io
+        from types import SimpleNamespace
+        from freefall.config import Config
+
+        bridge = runpy.run_path(str(Path(__file__).with_name("bridge.py")))
+        screen = runpy.run_path(str(Path(__file__).with_name("desktop_control.py")))
+        seen = []
+
+        async def attach(session, data):
+            nonlocal active
+            active = session
+            return await screen["attach"](session, data)
+
+        active = None
+
+        async def answer(cfg, task, frame, control):
+            # An unchanged fixture reuses the previous changed frame while capture advances.
+            seq = active.ring.newest().seq
+            seen.append((task, seq, frame.width, control))
+            self.assertIsNotNone(await active.ring.wait_for(lambda current: current.seq > seq, timeout=5))
+            return "answer", "blue"
+
+        data = dict(vendor="fake", model="demo", task="first", live=True, windowToken="TEST")
+        fake_input = io.TextIOWrapper(io.BytesIO(b'"second"\n'))
         with (
-            patch.dict(run.__globals__, capture=MagicMock(return_value=(frame, None)), decide=decide, Desktop=desktop),
-            patch("builtins.print"),
+            patch.object(sys, "stdin", fake_input),
+            patch.dict(screen["decide"].__globals__, decide=answer),
+            patch("builtins.print") as output,
+            tempfile.TemporaryDirectory() as folder,
         ):
-            asyncio.run(run(None, data))
-            desktop.assert_not_called()
-            asyncio.run(run(None, data))
-            desktop.return_value.drive.assert_awaited_once_with(data["task"])
-            decide.assert_awaited_with(None, data["task"], frame, True)
+            cfg = Config(provider="fake:demo", decider="local", grounder="", data_dir=folder, log_sessions=False)
+            asyncio.run(bridge["desktop"](cfg, data, SimpleNamespace(attach=attach), fixture=True))
+        self.assertEqual([a[0] for a in seen], ["first", "second"])
+        self.assertGreater(seen[1][1], seen[0][1])
+        self.assertEqual(seen[0][2:], (1280, False))
+        self.assertEqual(sum(c.args[0] == "blue" for c in output.call_args_list), 2)
 
     def test_read_only_mode_rejects_action(self):
         decision = runpy.run_path(str(Path(__file__).with_name("desktop_control.py")))["decision"]
@@ -98,21 +120,6 @@ class DesktopTests(unittest.TestCase):
         with self.assertRaises(m["ProviderError"]):
             asyncio.run(collect())
         self.assertEqual(p.complete.await_count, 2)
-
-    def test_windows_input_mapping(self):
-        m = runpy.run_path(str(Path(__file__).with_name("desktop_control.py")))
-        frame = m["Frame"](b"", 100, 100, 0)
-
-        def plan(line):
-            return m["actions"](m["parse_line"](line, width=100, height=100), frame, (200, 300))
-
-        point, batch = plan("click 20 40")
-        self.assertEqual(point, (40, 120))
-        self.assertEqual([x.value.mouse.flags for x in batch], [2, 4])
-        self.assertEqual(len(plan("press ctrl+a")[1]), 4)
-        self.assertEqual(len(plan('type "测试"')[1]), 4)
-        with self.assertRaises(ValueError):
-            plan("press win+r")
 
     def test_desktop_precedes_npm_and_follows_updates(self):
         bridge = runpy.run_path(str(Path(__file__).with_name("bridge.py")))

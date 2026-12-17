@@ -1,5 +1,5 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- Title="Freefall Windows 0.2.2" Background="#F4F5F7" Foreground="#19202B" FontFamily="Segoe UI, Microsoft YaHei UI"
+ Title="Freefall Windows 0.3.0" Background="#F4F5F7" Foreground="#19202B" FontFamily="Segoe UI, Microsoft YaHei UI"
  FontSize="14" Width="990" Height="730" MinWidth="905" MinHeight="665" WindowStartupLocation="CenterScreen">
  <Window.Resources>
   <Style TargetType="Button">
@@ -35,6 +35,7 @@
    <TextBlock Margin="12,0,10,0" Text="Freefall" FontWeight="Bold" FontSize="25"/>
    <TextBlock Text="Windows" VerticalAlignment="Center" Foreground="#657187"/>
    <ComboBox DockPanel.Dock="Right" Name="LanguagePicker" Margin="14,0,0,0" Width="118" Height="34" Padding="8,5" ToolTip="Language / 语言"/>
+   <CheckBox Name="Live" DockPanel.Dock="Right" Margin="18,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#00796B" Content="Live session"/>
    <ComboBox Name="Mode" Width="180" Height="34" Padding="9,5" HorizontalAlignment="Right" Foreground="#A43614" FontWeight="SemiBold">
     <ComboBoxItem Name="PreviewMode" Content="Ask screen"/>
     <ComboBoxItem Name="ControlMode" Content="Desktop control" IsSelected="True"/>

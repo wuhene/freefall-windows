@@ -1,6 +1,7 @@
 param(
-    [ValidatePattern('^v[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='v0.2.2',
+    [ValidatePattern('^v[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='v0.3.0',
     [string]$Msi,
+    [string]$NativeClient,
     [string]$TestPattern,
     [string]$Destination=(Join-Path $PSScriptRoot 'dist')
 )
@@ -13,17 +14,22 @@ $out=(New-Item -ItemType Directory -Path $out).FullName
 $layout=Join-Path $out 'layout'
 if (!$Msi) {
     $Msi=Join-Path $out 'Freefall-windows-x64.msi'
-    Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/walidboulanouar/freefall/releases/download/v0.2.0/Freefall-windows-x64.msi' -OutFile $Msi
+    Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/walidboulanouar/freefall/releases/download/v0.3.0/Freefall-windows-x64.msi' -OutFile $Msi
 }
 $Msi=(Resolve-Path -LiteralPath $Msi).Path
-if ((Get-FileHash -LiteralPath $Msi -Algorithm SHA256).Hash -ne '2ffaef857ce97a0719af6f79349a1a11cac9f1d2ec482842788fdda46cc37ab4') {
-    throw 'Unexpected upstream v0.2.0 MSI checksum.'
+if ((Get-FileHash -LiteralPath $Msi -Algorithm SHA256).Hash -ne '3d8e58fe9de50db96f83176f8855cac56ed002b3a0c885660820832f03c96da9') {
+    throw 'Unexpected upstream v0.3.0 MSI checksum.'
 }
 $argsMsi='/a "{0}" TARGETDIR="{1}" /qn /norestart' -f $Msi,$layout
 $p=Start-Process msiexec.exe -ArgumentList $argsMsi -Wait -PassThru -WindowStyle Hidden
 if ($p.ExitCode) { throw "Windows Installer extraction failed ($($p.ExitCode))" }
 $runtime=Join-Path $out 'Freefall-Windows'
 Move-Item -LiteralPath (Join-Path $layout 'PFiles64\Freefall') -Destination $runtime
+if (!$NativeClient) {
+    & "$PSScriptRoot\native\build.ps1" -Destination $out
+    $NativeClient = "$out\target\release\freefall-session.exe"
+}
+Copy-Item -LiteralPath $NativeClient -Destination "$runtime\bin\freefall-session.exe"
 & "$PSScriptRoot\build.ps1" -Runtime $runtime
 $testArgs = @('-v')
 if ($TestPattern) { $testArgs += @('-k',$TestPattern) }

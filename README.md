@@ -14,10 +14,17 @@ The floating answer appears above your desktop. The screenshots show the English
 
 ## Quick start
 
-1. Download **Freefall-Windows-x64-v0.2.2.zip** under [Release assets](https://github.com/wuhene/freefall-windows/releases/latest). The GitHub source archives require a build.
+1. Download **Freefall-Windows-x64-v0.3.0.zip** under [Release assets](https://github.com/wuhene/freefall-windows/releases/latest). The GitHub source archives require a build.
 2. Verify its SHA-256 against **SHA256SUMS**. The app is unsigned. Extract the whole ZIP to a short writable path on Windows x64. Open **FreefallDesk.exe**. The ZIP includes Python and the Freefall runtime.
 3. Select a provider. Try **Offline demo** for a simulated plan with no screen capture. Switch back to a real model and select the desired mode. The language menu switches between English and Simplified Chinese.
 4. Enter a task and press **Enter** to send. Use **Shift + Enter** for a new line. The app excludes its window from capture. It minimizes only if the model requests desktop input, then captures a fresh frame. Results appear in a floating panel. **Freefall ↗** returns to the main window.
+
+## Live session
+
+Check **Live session** and send a message. The native Freefall Windows client captures the primary screen about once a second and streams frames over an authenticated loopback WebSocket to Freefall's Hub. LiveAgent filters unchanged frames. **Stop** or double Esc ends capture and unlocks model selection. With the box cleared, the session ends after one task.
+
+- **DeepSeek Harness and other image models** receive images during requests and follow-up actions. Idle capture stays local. Harness reuses the SDK process with separate requests. It does not continuously receive video or raw microphone audio.
+- **Gemini Live** uses the upstream realtime connection. Changed frames can go to Gemini even between questions and incur charges. Enter a Gemini key, check Live session, and send the first message. Speech uses Windows dictation in both cases.
 
 ## Modes
 
@@ -29,7 +36,7 @@ The floating answer appears above your desktop. The screenshots show the English
 
 For a local launch, include the exact Start menu shortcut name in your request. Only local executables with no shortcut arguments are eligible. The model sees the initial screenshot even for a local launch. Some system tools, elevated windows and input gestures are unsupported.
 
-**Double Esc or Stop** interrupts a task. Some sensitive actions and injected Enter keystrokes ask for confirmation. Changes already made are not rolled back. Supervise control sessions. The model can misinterpret intent. Choose **Ask screen** for guaranteed read-only answers.
+**Double Esc or Stop** interrupts a task. The native client blocks operations that require additional confirmation. Changes already made are not rolled back. Supervise control sessions. The model can misinterpret intent. Choose **Ask screen** for guaranteed read-only answers.
 
 ## Voice
 
@@ -58,14 +65,14 @@ Save edits before switching profiles. Editing an endpoint clears its key. Codex 
 
 ## Build from source
 
-Use Windows x64, PowerShell and the .NET Framework 4.x WPF compiler. From the repository root, run:
+Use Windows x64, Git, Rust with Cargo, PowerShell and the .NET Framework 4.x WPF compiler. From the repository root, run:
 
 ```powershell
-.\package.ps1 -Version v0.2.2
+.\package.ps1 -Version v0.3.0
 ```
 
-This verifies and extracts the pinned upstream MSI, builds the GUI, runs offline tests and writes the portable ZIP plus SHA-256 to `dist\v0.2.2`. Supply `-Msi <path>` to use an existing MSI. Use a fresh destination for each build. See [version history](releases/README.md).
+This verifies and extracts the pinned upstream MSI, builds the native adapter from pinned Freefall sources and the GUI, runs offline tests and writes the portable ZIP plus SHA-256 to `dist\v0.3.0`. Supply `-Msi <path>` to use an existing MSI. Use a fresh destination for each build. See [version history](releases/README.md).
 
 ## Credits and license
 
-[Freefall v0.2.0](https://github.com/walidboulanouar/freefall/releases/tag/v0.2.0) supplies the bundled Windows runtime. This project has its own version numbers and release process. See the original [MIT license](LICENSE) and [attribution](NOTICE.md).
+[Freefall v0.3.0](https://github.com/walidboulanouar/freefall/releases/tag/v0.3.0) supplies the bundled Windows runtime. This project has its own version numbers and release process. See the original [MIT license](LICENSE) and [attribution](NOTICE.md).

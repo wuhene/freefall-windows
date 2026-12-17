@@ -10,6 +10,15 @@ using System.Windows;
 partial class Desktop
 {
     IntPtr job;
+    Process liveProcess;
+    string liveTask, liveReply;
+
+    async Task Submit(Process client, object payload)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(json.Serialize(payload) + "\n");
+        await client.StandardInput.BaseStream.WriteAsync(bytes, 0, bytes.Length);
+        await client.StandardInput.BaseStream.FlushAsync();
+    }
     bool Controlling
     {
         get {
@@ -19,13 +28,19 @@ partial class Desktop
 
     async void Start(bool test)
     {
-        if (busy || IsListeningOnce)
+        if (busy || IsListeningOnce || (test && liveProcess != null))
             return;
         Profile p = Read();
         string task = prompt.Text.Trim();
         bool control = Controlling && !test;
         bool realTask = !test && p.vendor != "fake";
         bool preview = Get<System.Windows.Controls.ComboBox>("Mode").SelectedIndex == 2;
+        bool live = realTask && Get<System.Windows.Controls.CheckBox>("Live").IsChecked == true;
+        if (realTask && p.vendor == "gemini-live" && !live)
+        {
+            Log(T("Enable Live session for Gemini Live.", "请先勾选实时会话，再使用 Gemini Live。"));
+            return;
+        }
         if (realTask && task == "")
         {
             prompt.Focus();
@@ -46,8 +61,15 @@ partial class Desktop
         cancelled = false;
         SetBusy(true, T("Working…", "处理中…"));
         Log(names[vendor.SelectedIndex] + "  ·  " + (test ? T("Connection test", "连接测试") : p.model));
+        liveReply = "";
+        liveTask = task;
+        if (liveProcess != null)
+        {
+            try { await Submit(liveProcess, task); }
+            catch (Exception e) { Log(e.Message); Cancel(); }
+            return;
+        }
         bool ok = false;
-        string reply = "";
 
         try
         {
@@ -67,16 +89,30 @@ partial class Desktop
                 var errors = proc.StandardError.ReadToEndAsync();
                 var windowToken = Guid.NewGuid().ToString("N");
                 var request = new { p.vendor, p.model,  p.url,   p.key,   task = task, test = test,
-                                    zh = zh,  p.effort, control, preview, windowToken };
-                byte[] bytes = Encoding.UTF8.GetBytes(json.Serialize(request) + "\n");
-                await proc.StandardInput.BaseStream.WriteAsync(bytes, 0, bytes.Length);
-                await proc.StandardInput.BaseStream.FlushAsync();
+                                    zh = zh,  p.effort, control, preview, live, windowToken };
+                if (live)
+                    liveProcess = proc;
+                await Submit(proc, request);
                 string line;
                 while ((line = await proc.StandardOutput.ReadLineAsync()) != null)
                 {
-                    if (control && line.StartsWith(windowToken, StringComparison.Ordinal))
+                    if ((control || live) && line.StartsWith(windowToken, StringComparison.Ordinal))
                     {
                         var action = json.Deserialize<string[]>(line.Substring(windowToken.Length));
+                        if (live && action[0] == "ready")
+                        {
+                            if (!cancelled)
+                            {
+                                SetBusy(false, T("● Live", "● 实时会话中"));
+                                Log(T("Live · frame ", "实时会话 · 帧 ") + action[1]);
+                                if (liveReply.Length > 0)
+                                    ShowPanel(liveReply.Trim(), false);
+                                prompt.Focus();
+                            }
+                            continue;
+                        }
+                        if (!control)
+                            continue;
                         bool accepted = false;
                         if (!cancelled && action[0] == "minimize")
                         {
@@ -85,7 +121,7 @@ partial class Desktop
                             accepted = !cancelled;
                         }
                         else if (!cancelled && action[0] == "launch" &&
-                                 task.IndexOf(action[1], StringComparison.OrdinalIgnoreCase) >= 0)
+                                 liveTask.IndexOf(action[1], StringComparison.OrdinalIgnoreCase) >= 0)
                         {
                             accepted = TryOpenApplication(action[1]);
                         }
@@ -115,8 +151,8 @@ partial class Desktop
                         Log(safe);
                         if (realTask)
                         {
-                            reply += safe + "\n";
-                            ShowPanel(reply.Trim(), true);
+                            liveReply += safe + "\n";
+                            ShowPanel(liveReply.Trim(), busy);
                         }
                     }
                 }
@@ -134,6 +170,7 @@ partial class Desktop
         }
         finally
         {
+            liveProcess = null;
             if (realTask)
                 SetWindowDisplayAffinity(mainHandle, 0);
             ReleaseJob();
@@ -141,13 +178,24 @@ partial class Desktop
             SetBusy(false, result);
             Log(result);
             if (realTask)
-                ShowPanel(cancelled || reply == "" ? result : reply.Trim(), false);
+                ShowPanel(cancelled || liveReply == "" ? result : liveReply.Trim(), false);
         }
     }
 
-    void Cancel()
+    async void Cancel()
     {
         cancelled = true;
+        var client = liveProcess;
+        if (client != null && !busy && !closing && vendor.SelectedIndex != 10)
+        {
+            SetBusy(true, T("Stopping…", "正在停止…"));
+            // EOF lets the upstream client release held input and the SDK clean up.
+            try { client.StandardInput.BaseStream.Close(); }
+            catch (IOException) { ReleaseJob(); return; }
+            await Task.Delay(1200);
+            if (client != liveProcess)
+                return;
+        }
         ReleaseJob();
     }
     void ReleaseJob()

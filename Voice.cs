@@ -91,7 +91,7 @@ partial class Desktop
         emergency = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(35) };
         emergency.Tick += delegate
         {
-            if (!busy && microphone == null)
+            if (!busy && microphone == null && liveProcess == null)
                 return;
             bool held = (GetAsyncKeyState(27) & 0x8000) != 0;
             if (held && !down)
@@ -136,7 +136,7 @@ partial class Desktop
                               : T("Mic off · Hands-free listens locally for “Hey Freefall”.",
                                   "麦克风已关闭 · 全接入在本机持续听写，唤醒词“小助手”。");
         Get<Button>("Talk").IsEnabled = !busy && !continuous;
-        Get<Button>("Stop").IsEnabled = busy || microphone != null;
+        Get<Button>("Stop").IsEnabled = busy || liveProcess != null || microphone != null;
     }
 
     void ToggleSpeech()
@@ -306,8 +306,9 @@ partial class Desktop
             panelButton = new Button { Padding = new Thickness(9, 4, 9, 4) };
             panelButton.Click += delegate
             {
-                if (busy)
+                if (busy || liveProcess != null)
                 {
+                    DisableMic();
                     Cancel();
                     return;
                 }
@@ -349,17 +350,20 @@ partial class Desktop
                 if (!closing)
                 {
                     e.Cancel = true;
+                    if (liveProcess != null)
+                        Cancel();
                     DisableMic();
                     panel.Hide();
                 }
             };
         }
-        panelTitle.Text = Direct               ? T("● Live · no wake word", "● 免唤醒开启")
+        panelTitle.Text = liveProcess != null ? T("● Live session", "● 实时会话中")
+                          : Direct               ? T("● Live · no wake word", "● 免唤醒开启")
                           : microphone != null ? T("● Mic on", "● 麦克风开启")
                           : working            ? T("Working…", "处理中…")
                                                : T("Answer", "回答");
         panelText.Text = text;
-        panelButton.Content = working              ? T("Stop", "停止")
+        panelButton.Content = working || liveProcess != null ? T("Stop", "停止")
                               : microphone != null ? T("Mic off", "关闭麦克风")
                                                    : T("Close", "关闭");
         panel.Show();

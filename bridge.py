@@ -1,9 +1,10 @@
-"""Single-task desktop worker. Only the parent UI supplies configuration, over stdin."""
+"""Freefall Live desktop worker. Only the parent UI supplies configuration, over stdin."""
 
 import asyncio
 import importlib.util
 import json
 import os
+import secrets
 import subprocess
 import sys
 from pathlib import Path
@@ -88,7 +89,8 @@ def register_harness(effort):
     spec.loader.exec_module(module)
     exe = module.installed_exe()
     env = verified_environment(exe, "Hangzhou DeepSeek Artificial Intelligence Co., Ltd.")
-    module.create = lambda model, config: module.HarnessProvider(exe, env, effort)
+    module.provider = module.HarnessProvider(exe, env, effort)
+    module.create = lambda model, config: module.provider
     sys.modules[module_name] = module
     VENDORS["harness"] = "desktop_harness"
 
@@ -96,8 +98,11 @@ def register_harness(effort):
 class ActivitySocket:
     """Surface commands while retaining the native client's mode and safety checks."""
 
-    def __init__(self, socket):
+    def __init__(self, socket, native=False):
+        self.native = native
+        self.last_done = None
         self.socket = socket
+        self.error = None
 
     def __getattr__(self, name):
         return getattr(self.socket, name)
@@ -107,11 +112,24 @@ class ActivitySocket:
 
     async def send(self, raw):
         packet = json.loads(raw)
+        kind, payload = packet.get("type"), packet.get("data", {})
+        if self.native and kind == "live.transcript" and payload.get("final"):
+            print(payload["text"], flush=True)
+        if kind == "error":
+            self.error = payload.get("message") or "Task failed"
+            if self.native:
+                print(self.error, flush=True)
+        if packet.get("type") == "say":
+            print(packet["data"].get("text", ""), flush=True)
         if packet.get("type") == "confirm.request":
             print("Blocked / 已拦截 · " + packet["data"]["summary"], flush=True)
         if packet.get("type") == "computer.commands":
             for cmd in packet["data"]["cmds"]:
                 line = cmd.get("line", "")
+                if line.startswith("done "):
+                    if self.last_done == line:
+                        continue
+                    self.last_done = line
                 if not line.startswith("say "):
                     print("› " + line, flush=True)
         await self.socket.send(raw)
@@ -126,6 +144,7 @@ async def run(data: dict) -> None:
     cfg = Config(
         provider=vendor + ":" + model,
         decider="local",
+        grounder="",
         data_dir=str(LOCAL),
         log_sessions=False,
     )
@@ -162,6 +181,10 @@ async def run(data: dict) -> None:
         if model != "deepseek-flash" or effort not in ("", "off", "low", "high", "max"):
             raise ValueError("Unsupported Harness model or effort")
         register_harness(effort)
+        # Session.require_key needs an account marker for third-party providers.
+        # Only the signed SDK accesses the actual local credentials.
+        cfg.key_envs["harness"] = ["FREEFALL_HARNESS_ACCOUNT"]
+        os.environ["FREEFALL_HARNESS_ACCOUNT"] = "local-sdk"
         if data.get("test"):
             provider = get_provider(cfg.provider, cfg)
             reply = [s async for s in provider.stream([Message("user", "Reply with OK only.")])]
@@ -186,10 +209,24 @@ async def run(data: dict) -> None:
             )
         if not model:
             raise ValueError("请填写模型 ID" if zh else "Enter a model ID")
-        cfg.base_urls[vendor] = url.rstrip("/")
-        cfg.base_url(vendor)
+        api = "gemini" if vendor == "gemini-live" else vendor
+        cfg.base_urls[api] = url.rstrip("/")
+        cfg.base_url(api)
         if key:
-            os.environ[cfg.key_envs[vendor][0]] = key
+            os.environ[cfg.key_envs[api][0]] = key
+        if vendor == "gemini-live":
+            if data.get("test"):
+                from freefall.live import make_backend
+                backend = make_backend(cfg.provider, cfg)
+                try:
+                    await asyncio.wait_for(backend.connect("Connection test", []), 20)
+                    print("Gemini Live 已连接" if zh else "Gemini Live connected")
+                finally:
+                    await backend.close()
+                return
+            if not data.get("live"):
+                raise ValueError("Enable Live session")
+            cfg.live_provider = cfg.provider
         if data.get("test"):
             provider = get_provider(cfg.provider, cfg)
             chunks = [x async for x in provider.stream([Message("user", "Reply OK")], max_tokens=32)]
@@ -197,11 +234,11 @@ async def run(data: dict) -> None:
                 raise RuntimeError("模型未返回文本，请检查模型 ID" if zh else "No text response. Check the model ID.")
             print("连接成功 · 模型已回复" if zh else "Model replied")
             return
-    if vendor != "fake" and not data.get("preview"):
+    if vendor != "fake":
         spec = importlib.util.spec_from_file_location("desktop_control", Path(__file__).with_name("desktop_control.py"))
         controller = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(controller)
-        await controller.run(cfg, data)
+        await desktop(cfg, data, controller)
         return
     hub = Hub(cfg)
     claimed = False
@@ -253,10 +290,97 @@ async def run(data: dict) -> None:
             )
 
 
+async def next_input(session, proc):
+    """A disconnected capture client must also end an idle worker."""
+    # Wait for bytes on the WPF pipe without blocking an executor thread
+    # on an idle stdin after the native client or Live backend disconnects.
+    import ctypes
+    import msvcrt
+
+    if hasattr(sys.stdin, "fileno") and sys.stdin is sys.__stdin__:
+        handle = ctypes.c_void_p(msvcrt.get_osfhandle(sys.stdin.fileno()))
+        count = ctypes.c_ulong()
+        while not count.value:
+            if proc.returncode is not None or session.live is None:
+                raise RuntimeError("Live disconnected / 实时会话已断开")
+            if not ctypes.windll.kernel32.PeekNamedPipe(handle, None, 0, None, ctypes.byref(count), None):
+                return b""
+            if not count.value:
+                await asyncio.sleep(0.05)
+    return await asyncio.to_thread(sys.stdin.buffer.readline)
+
+
+async def desktop(cfg, data, controller, *, fixture=False):
+    token = secrets.token_hex(32)
+    hub = Hub(cfg, owner_token=token)
+    sockets = []
+    native = data["vendor"] == "gemini-live"
+
+    async def accept(socket):
+        if sockets:
+            await socket.close(1008, "Single session only")
+            return
+        wrapper = ActivitySocket(socket, native)
+        sockets.append(wrapper)
+        await hub.websocket(wrapper)
+
+    async with listen(accept, "127.0.0.1", 0, max_size=8 << 20, origins=[None]) as server:
+        port = server.sockets[0].getsockname()[1]
+        proc = await asyncio.create_subprocess_exec(
+            str(ROOT / "bin" / "freefall-session.exe"),
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            env={k: v for k, v in os.environ.items() if k not in sum(cfg.key_envs.values(), [])},
+        )
+        try:
+            mode = "drive" if data.get("control") else "preview"
+            source = "fixture" if fixture else "real"
+            proc.stdin.write(f"ws://127.0.0.1:{port}/v1/session\n{token}\n{mode}\n{source}\n".encode())
+            await proc.stdin.drain()
+            async with asyncio.timeout(18):
+                while True:
+                    if proc.returncode is not None:
+                        raise RuntimeError((await proc.stderr.read()).decode() or "Capture stopped")
+                    session = next((s for s in hub.sessions if s.owner and s.ring.newest()), None)
+                    if session:
+                        break
+                    await asyncio.sleep(0.05)
+            if native:
+                await asyncio.wait_for(session.live_start(cfg.live_provider), 30)
+                backend = session.live.backend
+                async with asyncio.timeout(12):
+                    while not session.live.metrics.frames_sent:
+                        await asyncio.sleep(0.05)
+            else:
+                backend = await asyncio.wait_for(controller.attach(session, data), 30)
+            task = data["task"]
+            while task:
+                sockets[0].error = sockets[0].last_done = None
+                await asyncio.wait_for(backend.send_text(task), 150)
+                if sockets[0].error:
+                    raise RuntimeError(sockets[0].error)
+                if not data.get("live"):
+                    break
+                print(data["windowToken"] + json.dumps(["ready", str(session.ring.newest().seq)]), flush=True)
+                raw = await next_input(session, proc)
+                task = json.loads(raw) if raw else ""
+                if not isinstance(task, str) or session not in hub.sessions or not session.live:
+                    raise RuntimeError("Session ended")
+        finally:
+            proc.stdin.close()
+            try:
+                await asyncio.wait_for(proc.wait(), 3)
+            except TimeoutError:
+                proc.kill()
+                await proc.wait()
+
+
 async def main(data: dict) -> None:
     try:
-        await asyncio.wait_for(run(data), 160)
+        await asyncio.wait_for(run(data), None if data.get('live') else 200)
     finally:
+        module = sys.modules.get("freefall.providers.desktop_harness")
+        if module:
+            await module.provider.close()
         await chatgpt.close_all()
 
 

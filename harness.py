@@ -93,6 +93,9 @@ class HarnessProvider:
         self.exe = exe
         self.env = env
         self.effort = effort
+        self.lock = asyncio.Lock()
+        self.proc = self.temp = None
+        self.number = 0
         self.timing = StreamTiming()
 
     async def stream(self, messages, *, images=(), tools=(), max_tokens=800):
@@ -133,47 +136,50 @@ class HarnessProvider:
             "Harness returned a tool request instead of an answer. 模型未给出有效回复，工具请求未执行。"
         )
 
+    async def rpc(self, method, params):
+        self.number += 1
+        return await exchange(self.proc, self.number, method, params)
+
+    async def connect(self):
+        if self.proc and self.proc.returncode is None:
+            return
+        await self.close()
+        self.temp = tempfile.TemporaryDirectory(prefix="freefall-", ignore_cleanup_errors=True)
+        cwd = self.temp.name
+        patch = Path(cwd) / "preview.yml"
+        patch.write_text(json.dumps(PATCH), encoding="utf-8")
+        self.proc = await asyncio.create_subprocess_exec(
+            str(self.exe), "--expose-internals", str(self.exe.parent / CLI), "sdk", "--patch", str(patch),
+            env=dict(self.env, ELECTRON_RUN_AS_NODE="1", DSH_PRIMARY_RUNTIME=""), cwd=cwd,
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+            limit=32 * 1024 * 1024,
+        )
+        options = dict(cwd=cwd, provider="deepseek-account", model="deepseek-flash", approvalRequests=True)
+        if self.effort:
+            options["reasoningEffort"] = self.effort
+        await self.rpc("initialize", options)
+
+    async def close(self):
+        if self.proc:
+            if self.proc.returncode is None:
+                self.proc.kill()
+            await self.proc.wait()
+            self.proc = None
+        if self.temp:
+            self.temp.cleanup()
+            self.temp = None
+
     async def complete(self, blocks):
-        with tempfile.TemporaryDirectory(prefix="freefall-") as cwd:
-            patch = Path(cwd) / "preview.yml"
-            patch.write_text(json.dumps(PATCH), encoding="utf-8")
-            proc = await asyncio.create_subprocess_exec(
-                str(self.exe),
-                "--expose-internals",
-                str(self.exe.parent / CLI),
-                "sdk",
-                "--patch",
-                str(patch),
-                env=dict(self.env, ELECTRON_RUN_AS_NODE="1", DSH_PRIMARY_RUNTIME=""),
-                cwd=cwd,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-                limit=32 * 1024 * 1024,
-            )
+        async with self.lock:
             try:
                 async with asyncio.timeout(110):
-                    options = dict(
-                        cwd=cwd,
-                        provider="deepseek-account",
-                        model="deepseek-flash",
-                        approvalRequests=True,
-                    )
-                    if self.effort:
-                        options["reasoningEffort"] = self.effort
-                    await exchange(proc, 1, "initialize", options)
+                    await self.connect()
                     sid = "session-" + str(uuid.uuid4())
-                    replies = await exchange(
-                        proc,
-                        2,
-                        "session/prompt",
-                        dict(sessionId=sid, contentBlocks=blocks),
-                    )
-                    replies += await exchange(proc, 3, "session/wait", dict(sessionId=sid))
-            finally:
-                if proc.returncode is None:
-                    proc.kill()
-                await proc.wait()
+                    replies = await self.rpc("session/prompt", dict(sessionId=sid, contentBlocks=blocks))
+                    replies += await self.rpc("session/wait", dict(sessionId=sid))
+            except BaseException:
+                await self.close()
+                raise
         if not replies:
             raise ProviderError("No Harness reply. Check your DeepSeek account and quota.")
         return "\n".join(replies)

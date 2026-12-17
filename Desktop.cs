@@ -44,7 +44,7 @@ partial class Desktop
                                 "OpenAI",           "Anthropic",
                                 "Gemini",           "OpenRouter",
                                 "Ollama",           T("Offline demo", "离线演示"),
-                                "DeepSeek Harness", "DeepSeek API" };
+                                "DeepSeek Harness", "DeepSeek API", "Gemini Live" };
     readonly Profile[] defaults = { new Profile("chatgpt"),
                                     new Profile("openai-compatible", "http://localhost:8000/v1"),
                                     new Profile("openai", "https://api.openai.com/v1"),
@@ -54,7 +54,8 @@ partial class Desktop
                                     new Profile("openai-compatible", "http://localhost:11434/v1"),
                                     new Profile("fake", "", "demo"),
                                     new Profile("harness", "", "deepseek-flash"),
-                                    new Profile("deepseek", "https://api.deepseek.com", "deepseek-flash") };
+                                    new Profile("deepseek", "https://api.deepseek.com", "deepseek-flash"),
+                                    new Profile("gemini-live", "https://generativelanguage.googleapis.com/v1beta", "gemini-live-1") };
     readonly string root = AppDomain.CurrentDomain.BaseDirectory;
     readonly string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                                         "FreefallDesk", "profiles.dat");
@@ -142,6 +143,7 @@ partial class Desktop
         {
             DescribeProfile();
         };
+        Get<CheckBox>("Live").Click += delegate { DescribeProfile(); };
         vendor.ItemsSource = names;
         vendor.SelectionChanged += delegate
         {
@@ -179,8 +181,8 @@ partial class Desktop
         };
         window.Closing += delegate
         {
-            Cancel();
             CloseVoice();
+            Cancel();
         };
         prompt.PreviewKeyDown += (o, e) =>
         {
@@ -208,6 +210,9 @@ partial class Desktop
         Get<ComboBoxItem>("ControlMode").Content = T("Desktop control", "桌面接管");
         Get<ComboBoxItem>("PlanMode").Content = T("Preview", "预览模式");
         Get<TextBlock>("Shortcut").Text = T("Enter to send · Shift + Enter ↵", "回车发送 · Shift + 回车换行");
+        Get<CheckBox>("Live").Content = T("Live session", "实时会话");
+        Get<CheckBox>("Live").ToolTip = T("Start on send. Stop ends capture and unlocks model settings.",
+                                          "发送后持续采集，点击停止结束会话并解锁模型设置。");
         Get<CheckBox>("HandsFree").Content = T("Hands-free", "全接入");
         Get<CheckBox>("Direct").Content = T("No wake word", "免唤醒");
         VoiceLabels();
@@ -254,6 +259,9 @@ partial class Desktop
         if (!prefs.profiles.TryGetValue(i.ToString(), out p))
             p = defaults[i];
         bool demo = i == 7, codex = i == 0, harness = i == 8;
+        if (demo || i == 10)
+            Get<CheckBox>("Live").IsChecked = false;
+        Get<CheckBox>("Live").IsEnabled = !demo;
         if (demo)
             Get<ComboBox>("Mode").SelectedIndex = 2;
         Get<ComboBoxItem>("ControlMode").IsEnabled = !demo;
@@ -274,7 +282,9 @@ partial class Desktop
         Get<Button>("Run").Content = T("Send", "发送");
         bool demo = vendor.SelectedIndex == 7, codex = vendor.SelectedIndex == 0, harness = vendor.SelectedIndex == 8;
         Get<TextBlock>("Hint").Text =
-            codex     ? T("Uses your signed-in Codex CLI. Test refreshes models. No API key needed.",
+            vendor.SelectedIndex == 10 ? T("Enable Live session to stream screen changes to Gemini. Speech is transcribed locally.",
+                                           "勾选实时会话，持续向 Gemini 发送变化画面。语音在本机转写。")
+            : codex     ? T("Uses your signed-in Codex CLI. Test refreshes models. No API key needed.",
                           "使用本机 Codex 登录授权，无需 API Key。测试连接可刷新模型列表。")
             : harness ? T("Uses the local Harness account. Test sends a short prompt. Harness may retain sessions " +
                               "and images.",
@@ -285,6 +295,14 @@ partial class Desktop
                           "请选择视觉模型。测试会发送简短文本。保存时用 Windows 账户加密，更改地址会清空密钥。");
         Get<TextBlock>("Notice").Text =
             demo ? T("Offline demo · synthetic screen only.", "离线演示 · 仅使用模拟画面。")
+            : vendor.SelectedIndex == 10
+                ? T("Continuously shares screen changes with Gemini until Stop. Desktop control can click and type.",
+                    "持续向 Gemini 发送变化画面直至停止。桌面接管可点击和输入。")
+            : Get<CheckBox>("Live").IsChecked == true
+                ? (Controlling ? T("Continuous local capture. Tasks send images and may control apps. Stop to switch models.",
+                                   "持续本地采集，任务期间发送画面并可操作电脑。停止后可切换模型。")
+                               : T("Continuous local capture. Tasks send images only as needed. Stop to switch models.",
+                                   "持续本地采集，任务期间按需发送画面，只读。停止后可切换模型。"))
             : Controlling
                 ? T("Sends the primary screen to the model. Can click and type across apps. Double Esc stops the task.",
                     "发送主屏幕给模型，可跨应用点击、输入。连按两次 Esc 停止。")
@@ -343,9 +361,12 @@ partial class Desktop
     void SetBusy(bool value, string state)
     {
         busy = value;
-        foreach (string id in new[] { "Settings", "Run", "Prompt", "Mode" })
-            Get<UIElement>(id).IsEnabled = !busy;
-        Get<Button>("Stop").IsEnabled = busy || microphone != null;
+        bool unlocked = !busy && liveProcess == null;
+        foreach (string id in new[] { "Settings", "Mode" })
+            Get<UIElement>(id).IsEnabled = unlocked;
+        Get<CheckBox>("Live").IsEnabled = unlocked && vendor.SelectedIndex != 7;
+        Get<Button>("Run").IsEnabled = prompt.IsEnabled = !busy;
+        Get<Button>("Stop").IsEnabled = !unlocked || microphone != null;
         Get<Button>("Talk").IsEnabled = !busy && !continuous;
         Get<TextBlock>("State").Text = state;
     }
