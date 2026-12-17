@@ -1,0 +1,271 @@
+"""Single-task desktop worker. Only the parent UI supplies configuration, over stdin."""
+
+import asyncio
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from freefall.config import Config
+from freefall.providers import VENDORS, chatgpt, get_provider
+from freefall.providers.base import Message
+from freefall.server import Hub, listen
+
+ROOT = Path(sys.executable).parents[2]
+LOCAL = Path(os.environ["LOCALAPPDATA"]) / "FreefallDesk"
+
+
+def codex_path() -> Path:
+    """Prefer the latest desktop runtime. Its version determines the model catalog."""
+    root = Path(os.environ["LOCALAPPDATA"]) / "OpenAI" / "Codex" / "bin"
+    desktop = [p for p in root.glob("*/codex.exe") if p.is_file()]
+    if desktop:
+        return max(desktop, key=lambda p: p.stat().st_mtime_ns)
+    npm = (
+        Path(os.environ["APPDATA"])
+        / r"npm\node_modules\@openai\codex\node_modules\@openai\codex-win32-x64\vendor\x86_64-pc-windows-msvc\bin\codex.exe"
+    )
+    if not npm.is_file():
+        raise RuntimeError("No Windows x64 Codex CLI found in Codex Desktop or npm")
+    return npm
+
+
+def windows_codex() -> None:
+    """Bind this worker to the chosen CLI only after verifying its publisher."""
+    path = codex_path()
+    env = verified_environment(path, "OpenAI OpCo, LLC")
+    chatgpt.child_env = lambda *args, **kw: env.copy()
+    chatgpt.find_codex = lambda config: str(path)
+
+
+def verified_environment(path, publisher):
+    system = Path(os.environ["SystemRoot"]) / "System32"
+    env = {
+        k: os.environ[k]
+        for k in (
+            "APPDATA",
+            "LOCALAPPDATA",
+            "USERPROFILE",
+            "SYSTEMROOT",
+            "TEMP",
+            "TMP",
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "NO_PROXY",
+        )
+        if k in os.environ
+    }
+    if publisher.startswith("OpenAI") and "CODEX_HOME" in os.environ:
+        env["CODEX_HOME"] = os.environ["CODEX_HOME"]
+    env["PATH"] = os.pathsep.join([str(system), str(path.parent)])
+    check = r"""$s=Get-AuthenticodeSignature -LiteralPath $env:CHECK_FILE
+if ($s.Status -ne 'Valid' -or !$s.SignerCertificate.Subject.StartsWith($env:EXPECTED_CN)) {exit 1}"""
+    result = subprocess.run(
+        [
+            system / r"WindowsPowerShell\v1.0\powershell.exe",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            check,
+        ],
+        env=dict(env, CHECK_FILE=str(path), EXPECTED_CN=f'CN="{publisher}",'),
+        capture_output=True,
+        timeout=25,
+    )
+    if result.returncode:
+        raise RuntimeError(f"{publisher} signature validation failed")
+    return env
+
+
+def register_harness(effort):
+    """Register only for the lifetime of this worker, using the embedded provider registry."""
+    module_name = "freefall.providers.desktop_harness"
+    spec = importlib.util.spec_from_file_location(module_name, Path(__file__).with_name("harness.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    exe = module.installed_exe()
+    env = verified_environment(exe, "Hangzhou DeepSeek Artificial Intelligence Co., Ltd.")
+    module.create = lambda model, config: module.HarnessProvider(exe, env, effort)
+    sys.modules[module_name] = module
+    VENDORS["harness"] = "desktop_harness"
+
+
+class ActivitySocket:
+    """Surface commands while retaining the native client's mode and safety checks."""
+
+    def __init__(self, socket):
+        self.socket = socket
+
+    def __getattr__(self, name):
+        return getattr(self.socket, name)
+
+    def __aiter__(self):
+        return self.socket.__aiter__()
+
+    async def send(self, raw):
+        packet = json.loads(raw)
+        if packet.get("type") == "confirm.request":
+            print("Blocked / 已拦截 · " + packet["data"]["summary"], flush=True)
+        if packet.get("type") == "computer.commands":
+            for cmd in packet["data"]["cmds"]:
+                line = cmd.get("line", "")
+                if not line.startswith("say "):
+                    print("› " + line, flush=True)
+        await self.socket.send(raw)
+
+
+async def run(data: dict) -> None:
+    zh = data.get("zh", False)
+    vendor, model, url, key = [data.get(k, "").strip() for k in ("vendor", "model", "url", "key")]
+    control = data.get("control") is True
+    if control and (
+        vendor == "fake" or data.get("test") or not data.get("app", "").strip() or not data.get("task", "").strip()
+    ):
+        raise ValueError("Control requires a task and a visible target application")
+    cfg = Config(
+        provider=vendor + ":" + model,
+        decider="local",
+        data_dir=str(LOCAL),
+        log_sessions=False,
+    )
+    effort = data.get("effort") or ""
+    for name in list(os.environ):
+        if name.startswith("FREEFALL_") or any(name in a for a in cfg.key_envs.values()):
+            os.environ.pop(name)
+    if vendor == "chatgpt":
+        cfg.codex_effort = effort
+        windows_codex()
+        cli = get_provider(cfg.provider, cfg)
+        client = await cli._client()
+        if client.account.get("type") not in ("chatgpt", "chatgptAuthTokens"):
+            raise RuntimeError("Sign in to Codex with ChatGPT")
+        print(
+            "已连接 Codex · 当前账户授权有效" if zh else "Codex connected via ChatGPT",
+            flush=True,
+        )
+        if data.get("test"):
+            models = await client.request("model/list", {"limit": 100})
+            visible = [m for m in models["data"] if not m.get("hidden")]
+            print(
+                "EFFORTS="
+                + json.dumps(
+                    {
+                        m["model"]: [e["reasoningEffort"] for e in m.get("supportedReasoningEfforts", [])]
+                        for m in visible
+                    }
+                )
+            )
+            print("MODELS=" + json.dumps([m["model"] for m in visible]))
+            return
+    elif vendor == "harness":
+        if model != "deepseek-flash" or effort not in ("", "off", "low", "high", "max"):
+            raise ValueError("Unsupported Harness model or effort")
+        register_harness(effort)
+        if data.get("test"):
+            provider = get_provider(cfg.provider, cfg)
+            reply = [s async for s in provider.stream([Message("user", "Reply with OK only.")])]
+            if not "".join(reply).strip():
+                raise RuntimeError("Empty Harness reply")
+            print("DeepSeek Harness 已通过本机账号回复" if zh else "DeepSeek Harness account replied")
+            return
+    elif vendor != "fake":
+        u = urlsplit(url)
+        if (
+            not u.hostname
+            or u.username is not None
+            or u.query
+            or u.fragment
+            or "\\" in url
+            or not (u.scheme == "https" or (u.scheme == "http" and u.hostname in ("localhost", "127.0.0.1", "::1")))
+        ):
+            raise ValueError(
+                "请使用 HTTPS 或本机 HTTP 地址，勿附带密钥或查询参数"
+                if zh
+                else "Use HTTPS or loopback HTTP without credentials or query strings"
+            )
+        if not model:
+            raise ValueError("请填写模型 ID" if zh else "Enter a model ID")
+        cfg.base_urls[vendor] = url.rstrip("/")
+        cfg.base_url(vendor)
+        if key:
+            os.environ[cfg.key_envs[vendor][0]] = key
+        if data.get("test"):
+            provider = get_provider(cfg.provider, cfg)
+            chunks = [x async for x in provider.stream([Message("user", "Reply OK")], max_tokens=32)]
+            if not "".join(chunks).strip():
+                raise RuntimeError("模型未返回文本，请检查模型 ID" if zh else "No text response. Check the model ID.")
+            print("连接成功 · 模型已回复" if zh else "Model replied")
+            return
+    hub = Hub(cfg)
+    claimed = False
+
+    async def accept(socket):
+        nonlocal claimed
+        if claimed:
+            await socket.close(1008, "Single session only")
+            return
+        claimed = True
+        await hub.websocket(ActivitySocket(socket))
+
+    async with listen(accept, "127.0.0.1", 0, max_size=8 << 20, origins=[None]) as server:
+        port = server.sockets[0].getsockname()[1]
+        args = [
+            str(ROOT / "bin" / "freefall-windows.exe"),
+            "--brain",
+            f"ws://127.0.0.1:{port}/v1/session",
+            "--seconds",
+            "120",
+            "--mode",
+            "background" if control else "dry-run",
+            "--text",
+            data.get("task") or "hi",
+        ]
+        if vendor == "fake":
+            args.append("--fake")
+        elif data.get("app"):
+            args.extend(["--private", data["app"]])
+        print("正在处理任务…" if zh else "Planning…", flush=True)
+        proc = await asyncio.create_subprocess_exec(
+            *args,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            env={k: v for k, v in os.environ.items() if k not in sum(cfg.key_envs.values(), [])},
+        )
+        async for line in proc.stdout:
+            s = line.decode("utf-8", "replace").strip()
+            if s.startswith(("Freefall is sharing", "session ")):
+                continue
+            if key:
+                s = s.replace(key, "***")
+            if " ok=true" in s:
+                if control:
+                    print("✓ " + s, flush=True)
+                continue
+            print(s.removeprefix("say: "), flush=True)
+        if await proc.wait():
+            raise RuntimeError(
+                "任务未完成，请检查模型和目标窗口" if zh else "Task failed. Check the model and target window."
+            )
+
+
+async def main(data: dict) -> None:
+    try:
+        await asyncio.wait_for(run(data), 160)
+    finally:
+        await chatgpt.close_all()
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    data = json.loads(sys.stdin.buffer.readline().decode("utf-8-sig"))
+    try:
+        asyncio.run(main(data))
+    except Exception as e:
+        error = str(e) or type(e).__name__
+        if data.get("key"):
+            error = error.replace(data["key"], "***")
+        print(("错误 · " if data.get("zh") else "Error · ") + error[:500])
+        sys.exit(1)

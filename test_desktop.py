@@ -1,0 +1,180 @@
+"""Offline integration tests run with the embedded Windows interpreter."""
+
+import asyncio
+import json
+import os
+import runpy
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
+
+
+def worker(**data):
+    return subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-B",
+            "-X",
+            "utf8",
+            str(Path(__file__).with_name("bridge.py")),
+        ],
+        input=json.dumps(data) + "\n",
+        capture_output=True,
+        encoding="utf-8",
+        timeout=30,
+    )
+
+
+@unittest.skipUnless(
+    sys.platform == "win32" and Path(sys.executable).parents[2].joinpath("bin/freefall-windows.exe").exists(),
+    "requires extracted Windows runtime",
+)
+class DesktopTests(unittest.TestCase):
+    def test_control_requires_a_target(self):
+        result = worker(vendor="chatgpt", control=True, task="Test")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("visible target", result.stdout)
+
+    def test_demo_cannot_control(self):
+        result = worker(vendor="fake", model="demo", control=True, task="Test", app="Fixture.exe")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("visible target", result.stdout)
+
+    def test_desktop_precedes_npm_and_follows_updates(self):
+        bridge = runpy.run_path(str(Path(__file__).with_name("bridge.py")))
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.dict(os.environ, LOCALAPPDATA=folder, APPDATA=folder),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "No Windows"):
+                bridge["codex_path"]()
+            with patch.object(Path, "is_file", return_value=True):
+                self.assertIn("npm", bridge["codex_path"]().parts)
+            root = Path(folder) / "OpenAI" / "Codex" / "bin"
+            for timestamp, version in enumerate(("older", "newer"), start=1):
+                exe = root / version / "codex.exe"
+                exe.parent.mkdir(parents=True)
+                exe.touch()
+                os.utime(exe, (timestamp, timestamp))
+                self.assertEqual(bridge["codex_path"](), exe)
+
+    def test_codex_rejects_invalid_signature(self):
+        bridge = runpy.run_path(str(Path(__file__).with_name("bridge.py")))
+        with (
+            patch.object(Path, "is_file", return_value=True),
+            patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 1)),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "signature"):
+                bridge["windows_codex"]()
+
+    def test_codex_model_list_without_capture(self):
+        bridge = runpy.run_path(str(Path(__file__).with_name("bridge.py")))
+        client = MagicMock()
+        client.account = {"type": "chatgpt"}
+        client.request = AsyncMock(
+            return_value={
+                "data": [
+                    {"model": "demo", "supportedReasoningEfforts": [{"reasoningEffort": "high"}]},
+                    {"model": "private", "hidden": True},
+                ]
+            }
+        )
+        provider = MagicMock()
+        provider._client = AsyncMock(return_value=client)
+        run = bridge["run"]
+        with (
+            patch.dict(os.environ),
+            patch.dict(
+                run.__globals__,
+                windows_codex=MagicMock(),
+                get_provider=MagicMock(return_value=provider),
+            ),
+            patch("builtins.print") as output,
+        ):
+            asyncio.run(run({"vendor": "chatgpt", "test": True, "effort": "high"}))
+            output.assert_any_call('EFFORTS={"demo": ["high"]}')
+            self.assertEqual(run.__globals__["get_provider"].call_args.args[1].codex_effort, "high")
+            output.assert_called_with('MODELS=["demo"]')
+
+    def test_harness_rejects_tool_requests(self):
+        module = runpy.run_path(str(Path(__file__).with_name("harness.py")))
+        proc = MagicMock()
+        proc.stdin.drain = AsyncMock()
+        proc.stdout.readline = AsyncMock(return_value=b'{"id":1,"method":"approval/request"}')
+        with self.assertRaisesRegex(module["ProviderError"], "outside preview"):
+            asyncio.run(module["exchange"](proc, 1, "initialize", {}))
+
+    def test_harness_no_tools(self):
+        module = runpy.run_path(str(Path(__file__).with_name("harness.py")))
+        rules = {row["id"]: row for row in module["PATCH"]}
+        self.assertEqual(rules["tool-registry-native"]["config"]["allow"], [])
+        self.assertTrue(rules["mcp-manager"]["disabled"])
+        self.assertTrue(rules["tool-registry-ptc"]["disabled"])
+
+    def test_demo(self):
+        result = worker(vendor="fake", model="demo", task="hi")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("› click", result.stdout)
+        self.assertIn("dry run", result.stdout.lower())
+
+    def test_reject_remote_plaintext(self):
+        result = worker(
+            vendor="openai-compatible",
+            url="http://example.invalid/v1",
+            model="test",
+            test=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("HTTPS", result.stdout)
+
+    def test_custom_endpoint(self):
+        received = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                received.append((self.path, self.headers.get("Authorization"), payload["model"]))
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                self.wfile.write(b'data: {"choices":[{"delta":{"content":"OK"}}]}\n\ndata: [DONE]\n\n')
+
+        with HTTPServer(("127.0.0.1", 0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                result = worker(
+                    vendor="openai-compatible",
+                    url=f"http://127.0.0.1:{server.server_port}/custom/v1/",
+                    key="desktop-test-value",
+                    model="demo-vision",
+                    test=True,
+                )
+            finally:
+                server.shutdown()
+                thread.join()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            received,
+            [
+                (
+                    "/custom/v1/chat/completions",
+                    "Bearer desktop-test-value",
+                    "demo-vision",
+                )
+            ],
+        )
+        self.assertNotIn("desktop-test-value", result.stdout + result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

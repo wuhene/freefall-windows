@@ -1,0 +1,149 @@
+"""A single-turn DeepSeek Harness SDK client for the Windows preview."""
+
+import asyncio
+import base64
+import json
+import tempfile
+import uuid
+import winreg
+from pathlib import Path
+
+from freefall.commands import NORM1000
+from freefall.providers.base import ProviderError, StreamTiming
+
+CLI = r"resources\app.asar\dsh\node_modules\@deepseek-ai\dsh-desktop-host\lib\cli.js"
+PATCH = [{"id": "tool-registry-native", "config": {"allow": []}}] + [
+    {"id": name, "disabled": True}
+    for name in (
+        "tool-registry-ptc",
+        "mcp-manager",
+        "agent-instructions",
+        "skill-filesystem",
+        "session-log-deepseek",
+        "session-telemetry-otel",
+    )
+]
+
+
+def installed_exe() -> Path:
+    """Resolve a per-user or machine install, including custom drive locations."""
+    uninstall = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(hive, uninstall) as root:
+                for index in range(winreg.QueryInfoKey(root)[0]):
+                    try:
+                        with winreg.OpenKey(root, winreg.EnumKey(root, index)) as item:
+                            if winreg.QueryValueEx(item, "DisplayName")[0] != "DeepSeek Harness":
+                                continue
+                            exe = Path(winreg.QueryValueEx(item, "InstallLocation")[0]) / "DeepSeek Harness.exe"
+                            if exe.is_absolute() and exe.is_file():
+                                return exe
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    raise ProviderError("DeepSeek Harness desktop installation not found")
+
+
+async def exchange(proc, number, method, params):
+    """Collect only model text. Never authorize a tool, approval or other server request."""
+    request = dict(jsonrpc="2.0", id=number, method=method, params=params)
+    proc.stdin.write((json.dumps(request, ensure_ascii=False) + "\n").encode())
+    await proc.stdin.drain()
+    replies = []
+    while raw := await proc.stdout.readline():
+        if not raw.startswith(b"{"):
+            continue
+        packet = json.loads(raw)
+        if "method" in packet and "id" in packet:
+            raise ProviderError("Harness requested an action outside preview mode")
+        if packet.get("id") == number:
+            if "error" in packet:
+                raise ProviderError(f"Harness {method} failed. Check your sign-in and model settings.")
+            if (
+                method == "initialize"
+                and packet.get("result", {}).get("serverInfo", {}).get("name") != "deepseek-harness-sdk-runtime"
+            ):
+                raise ProviderError("Unexpected Harness SDK runtime")
+            return replies
+        event = packet.get("params", {}).get("event", {})
+        if event.get("type") == "assistant/message":
+            message = event["data"]["message"]
+            if message.get("source", {}).get("provider") != "deepseek-account":
+                raise ProviderError("Harness did not use the DeepSeek account")
+            for block in message["content"]:
+                if block.get("type") == "text":
+                    replies.append(block["text"])
+    raise ProviderError("Harness SDK exited before replying")
+
+
+class HarnessProvider:
+    name = "harness:deepseek-flash"
+    supports_images = True
+    supports_audio_in = False
+    coordinate_space = NORM1000
+
+    def __init__(self, exe, env, effort):
+        self.exe = exe
+        self.env = env
+        self.effort = effort
+        self.timing = StreamTiming()
+
+    async def stream(self, messages, *, images=(), tools=(), max_tokens=800):
+        self.timing = StreamTiming()
+        text = "\n\n".join(f"[{m.role}] {m.content}" for m in messages)
+        blocks = [
+            dict(
+                type="image",
+                mimeType="image/jpeg",
+                data=base64.b64encode(frame.jpeg).decode(),
+            )
+            for frame in images
+        ]
+        blocks.append(dict(type="text", text=text))
+        with tempfile.TemporaryDirectory(prefix="freefall-") as cwd:
+            patch = Path(cwd) / "preview.yml"
+            patch.write_text(json.dumps(PATCH), encoding="utf-8")
+            proc = await asyncio.create_subprocess_exec(
+                str(self.exe),
+                "--expose-internals",
+                str(self.exe.parent / CLI),
+                "sdk",
+                "--patch",
+                str(patch),
+                env=dict(self.env, ELECTRON_RUN_AS_NODE="1", DSH_PRIMARY_RUNTIME=""),
+                cwd=cwd,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+                limit=32 * 1024 * 1024,
+            )
+            try:
+                async with asyncio.timeout(110):
+                    options = dict(
+                        cwd=cwd,
+                        provider="deepseek-account",
+                        model="deepseek-flash",
+                        approvalRequests=True,
+                    )
+                    if self.effort:
+                        options["reasoningEffort"] = self.effort
+                    await exchange(proc, 1, "initialize", options)
+                    sid = "session-" + str(uuid.uuid4())
+                    replies = await exchange(
+                        proc,
+                        2,
+                        "session/prompt",
+                        dict(sessionId=sid, contentBlocks=blocks),
+                    )
+                    replies += await exchange(proc, 3, "session/wait", dict(sessionId=sid))
+            finally:
+                if proc.returncode is None:
+                    proc.kill()
+                await proc.wait()
+        if not replies:
+            raise ProviderError("No Harness reply. Check your DeepSeek account and quota.")
+        self.timing.mark_token()
+        yield "\n".join(replies)
+        self.timing.mark_done()

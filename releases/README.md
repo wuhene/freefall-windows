@@ -1,0 +1,9 @@
+# Windows releases / Windows 版本记录
+
+Each version has its own directory with bilingual notes. Download portable files and checksums from [GitHub Releases](https://github.com/wuhene/freefall-windows/releases).
+
+每个版本单独保存中英文说明，便携包与校验文件统一放在对应的 GitHub Release。
+
+| Version / 版本 | Windows x64 | Notes / 说明 |
+| --- | --- | --- |
+| v0.1.0 | [ZIP](https://github.com/wuhene/freefall-windows/releases/download/v0.1.0/Freefall-Windows-x64-v0.1.0.zip) | [Windows app control / Windows 应用操控](v0.1.0/README.md) |

@@ -1,0 +1,9 @@
+/.ruff_cache/
+/__pycache__/
+/dist/
+*.exe
+*.zip
+*.dat
+*.log
+*.msi
+.env*
