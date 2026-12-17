@@ -1,6 +1,7 @@
 param(
-    [ValidatePattern('^v[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='v0.2.1',
+    [ValidatePattern('^v[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='v0.2.2',
     [string]$Msi,
+    [string]$TestPattern,
     [string]$Destination=(Join-Path $PSScriptRoot 'dist')
 )
 $ErrorActionPreference='Stop'
@@ -24,7 +25,9 @@ if ($p.ExitCode) { throw "Windows Installer extraction failed ($($p.ExitCode))" 
 $runtime=Join-Path $out 'Freefall-Windows'
 Move-Item -LiteralPath (Join-Path $layout 'PFiles64\Freefall') -Destination $runtime
 & "$PSScriptRoot\build.ps1" -Runtime $runtime
-& "$runtime\brain\python\python.exe" -I -B -X utf8 "$PSScriptRoot\test_desktop.py" -v
+$testArgs = @('-v')
+if ($TestPattern) { $testArgs += @('-k',$TestPattern) }
+& "$runtime\brain\python\python.exe" -I -B -X utf8 "$PSScriptRoot\test_desktop.py" @testArgs
 if ($LASTEXITCODE) { throw 'Offline tests failed.' }
 Copy-Item -LiteralPath $notes -Destination "$runtime\README.txt"
 Copy-Item -LiteralPath $notes -Destination "$out\README.md"

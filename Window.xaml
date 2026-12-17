@@ -1,5 +1,5 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- Title="Freefall Windows 0.2.1" Background="#F4F5F7" Foreground="#19202B" FontFamily="Segoe UI, Microsoft YaHei UI"
+ Title="Freefall Windows 0.2.2" Background="#F4F5F7" Foreground="#19202B" FontFamily="Segoe UI, Microsoft YaHei UI"
  FontSize="14" Width="990" Height="730" MinWidth="905" MinHeight="665" WindowStartupLocation="CenterScreen">
  <Window.Resources>
   <Style TargetType="Button">

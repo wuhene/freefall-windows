@@ -98,6 +98,14 @@ class HarnessProvider:
     async def stream(self, messages, *, images=(), tools=(), max_tokens=800):
         self.timing = StreamTiming()
         text = "\n\n".join(f"[{m.role}] {m.content}" for m in messages)
+        if images:
+            text += (
+                "\n\nUse the latest screenshot as evidence. No network tools, XML or DSML. "
+                "For an information request, if the answer is visible, report it immediately without clicking "
+                "or toggling the control that displays it. Do not repeat navigation already completed. "
+                "If the requested item cannot be identified, ask which one rather than guessing. "
+                "Follow the response format required by the system message."
+            )
         blocks = [
             dict(
                 type="image",

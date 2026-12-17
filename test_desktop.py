@@ -69,6 +69,21 @@ class DesktopTests(unittest.TestCase):
             decision("ACT", False)
         self.assertEqual(decision('say "answer"', True), ("answer", "answer"))
 
+    def test_harness_structured_decisions(self):
+        m = runpy.run_path(str(Path(__file__).with_name("desktop_control.py")))
+        decide = m["decide"]
+        cfg = MagicMock(provider="harness:deepseek-flash")
+
+        async def stream(*args, **kwargs):
+            yield next(outputs)
+
+        outputs = iter(['{"intent":"answer","text":"347"}', '{"intent":"act"}', '{"intent":"act"}'])
+        with patch.dict(decide.__globals__, get_provider=MagicMock(return_value=MagicMock(stream=stream))):
+            self.assertEqual(asyncio.run(decide(cfg, "same words", object(), True)), ("answer", "347"))
+            self.assertEqual(asyncio.run(decide(cfg, "same words", object(), True)), ("act", ""))
+            with self.assertRaises(RuntimeError):
+                asyncio.run(decide(cfg, "same words", object(), False))
+
     def test_harness_discards_markup_before_retry(self):
         m = runpy.run_path(str(Path(__file__).with_name("harness.py")))
         p = m["HarnessProvider"](None, {}, None)
