@@ -71,7 +71,8 @@ class DesktopTests(unittest.TestCase):
             return "answer", "blue"
 
         data = dict(vendor="fake", model="demo", task="first", live=True, windowToken="TEST")
-        fake_input = io.TextIOWrapper(io.BytesIO(b'"second"\n'))
+        payload = {"task": "second", "history": [{"request": "first", "answer": "blue", "status": "completed"}]}
+        fake_input = io.TextIOWrapper(io.BytesIO((json.dumps(payload) + "\n").encode()))
         with (
             patch.object(sys, "stdin", fake_input),
             patch.dict(screen["decide"].__globals__, decide=answer),
@@ -80,10 +81,29 @@ class DesktopTests(unittest.TestCase):
         ):
             cfg = Config(provider="fake:demo", decider="local", grounder="", data_dir=folder, log_sessions=False)
             asyncio.run(bridge["desktop"](cfg, data, SimpleNamespace(attach=attach), fixture=True))
-        self.assertEqual([a[0] for a in seen], ["first", "second"])
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(seen[0][0], "first")
+        self.assertIn("blue", seen[1][0])
+        self.assertTrue(seen[1][0].endswith("second"))
         self.assertGreater(seen[1][1], seen[0][1])
         self.assertEqual(seen[0][2:], (1280, False))
         self.assertEqual(sum(c.args[0] == "blue" for c in output.call_args_list), 2)
+
+    def test_followup_context(self):
+        context = runpy.run_path(str(Path(__file__).with_name("desktop_control.py")))["turn_context"]
+        request = "Open his chat"
+        self.assertEqual(context({}, request), request)
+        prior = [{"request": "expired"}] + [{"request": "old"}] * 4 + [
+            {"request": "Read DemoChat", "app": "DemoChat", "status": "completed", "answer": "Contact Sam"},
+            {"request": "Look at Sam", "app": "DemoChat", "status": "stopped", "answer": "not confirmed"},
+        ]
+        message = context({"history": prior}, request)
+        self.assertIn("DemoChat", message)
+        self.assertIn("Contact Sam", message)
+        self.assertIn("stopped", message)
+        self.assertNotIn("expired", message)
+        self.assertNotIn("not confirmed", message)
+        self.assertTrue(message.endswith(request))
 
     def test_model_selects_app_method(self):
         m = runpy.run_path(str(Path(__file__).with_name("desktop_control.py")))

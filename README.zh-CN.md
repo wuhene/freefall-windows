@@ -10,12 +10,16 @@
 
 ## 下载与运行
 
-1. 打开 [GitHub Releases](https://github.com/wuhene/freefall-windows/releases/latest)，在 Assets 里下载 **Freefall-Windows-x64-v0.3.2.zip**。GitHub 自动生成的 Source code 是源码包，需要自行编译。
+1. 打开 [GitHub Releases](https://github.com/wuhene/freefall-windows/releases/latest)，在 Assets 里下载 **Freefall-Windows-x64-v0.3.3.zip**。GitHub 自动生成的 Source code 是源码包，需要自行编译。
 2. 使用 PowerShell 的 `Get-FileHash` 核对发布页的 **SHA256SUMS**。客户端未签名，Windows 可能提示未知发布者。
 3. 将整个 ZIP 解压到较短的可写路径，双击 **FreefallDesk.exe**。保留同目录下的文件和子目录。已内置 Freefall 运行组件和 Python。
 4. 初次体验可选择“离线演示”，点击“开始预览”。该模式使用模拟画面，无需账号、联网或共享屏幕。
 
 右上角可以切换简体中文和 English。软件会记住语言偏好，已有日志和模型回复保留原文。
+
+## 连续追问
+
+窗口在内存中保留最近六轮请求、简短回答、已核实的应用名和任务状态。普通模式和实时模式都会把这些文字发给当前模型，停止或失败后也能追问。历史中不包含截图和操作日志。点「新对话」可清空本地上下文并断开空闲的实时会话。关闭客户端，或使用其他服务商、模型或接口地址发送消息时，上下文会重置。Gemini Live 使用自身会话上下文。
 
 ## 实时会话
 
@@ -68,10 +72,10 @@
 在 Windows x64、Git、Rust 和 Cargo、PowerShell 和 .NET Framework 4.x WPF 编译环境下，从仓库根目录执行：
 
 ```powershell
-.\package.ps1 -Version v0.3.2
+.\package.ps1 -Version v0.3.3
 ```
 
-脚本下载并校验上游 MSI，提取运行组件、从固定版本上游源码编译原生客户端、编译界面、运行离线测试，最后将 ZIP 和 SHA-256 校验值写入 `dist\v0.3.2`。可用 `-Msi <路径>` 指定已有安装包。重复构建时请使用新的目标目录。
+脚本下载并校验上游 MSI，提取运行组件、从固定版本上游源码编译原生客户端、编译界面、运行离线测试，最后将 ZIP 和 SHA-256 校验值写入 `dist\v0.3.3`。可用 `-Msi <路径>` 指定已有安装包。重复构建时请使用新的目标目录。
 
 ## 来源与许可
 

@@ -12,6 +12,40 @@ partial class Desktop
     IntPtr job;
     Process liveProcess;
     string liveTask, liveReply;
+    sealed class ChatTurn
+    {
+        public string request, app = "", answer = "", status = "incomplete";
+    }
+    readonly System.Collections.Generic.List<ChatTurn> conversation = new System.Collections.Generic.List<ChatTurn>();
+    string contextProfile;
+    ChatTurn pendingTurn;
+    bool resetOnStop;
+
+    void FinishTurn(string status)
+    {
+        if (pendingTurn == null)
+            return;
+        pendingTurn.status = status;
+        if (status != "completed")
+            pendingTurn.answer = "";
+        conversation.Add(pendingTurn);
+        if (conversation.Count > 6)
+            conversation.RemoveAt(0);
+        pendingTurn = null;
+    }
+
+    void NewConversation()
+    {
+        conversation.Clear();
+        output.Clear();
+        if (liveProcess != null)
+        {
+            resetOnStop = true;
+            Cancel();
+        }
+        else if (panel != null)
+            panel.Hide();
+    }
 
     async Task Submit(Process client, object payload)
     {
@@ -58,14 +92,27 @@ partial class Desktop
             prompt.Clear();
             ShowPanel(T("Reading screen…", "正在读取屏幕…"), true);
         }
+        var profile = json.Serialize(new[] { p.vendor, p.model, p.url });
+        if (realTask && profile != contextProfile)
+        {
+            conversation.Clear();
+            contextProfile = profile;
+        }
+        var history = realTask && p.vendor != "gemini-live" ? conversation.ToArray() : new ChatTurn[0];
+        if (realTask && p.vendor != "gemini-live")
+        {
+            pendingTurn = new ChatTurn { request = task };
+            if (history.Length > 0)
+                Log(T("Prior turns · ", "上下文 · 最近 ") + history.Length + T("", " 轮"));
+        }
         cancelled = false;
         SetBusy(true, T("Working…", "处理中…"));
         Log(names[vendor.SelectedIndex] + "  ·  " + (test ? T("Connection test", "连接测试") : p.model));
         liveReply = "";
-        liveTask = task;
+        liveTask = task + "\n" + string.Join("\n", history.Select(t => t.app));
         if (liveProcess != null)
         {
-            try { await Submit(liveProcess, task); }
+            try { await Submit(liveProcess, new { task, history }); }
             catch (Exception e) { Log(e.Message); Cancel(); }
             return;
         }
@@ -89,7 +136,7 @@ partial class Desktop
                 var errors = proc.StandardError.ReadToEndAsync();
                 var windowToken = Guid.NewGuid().ToString("N");
                 bool autonomous = control && Get<System.Windows.Controls.CheckBox>("Autonomous").IsChecked == true;
-                var request = new { autonomous, p.vendor, p.model,  p.url,   p.key,   task = task, test = test,
+                var request = new { history, autonomous, p.vendor, p.model,  p.url,   p.key,   task = task, test = test,
                                     zh = zh,  p.effort, control, preview, live, windowToken };
                 if (live)
                     liveProcess = proc;
@@ -97,13 +144,20 @@ partial class Desktop
                 string line;
                 while ((line = await proc.StandardOutput.ReadLineAsync()) != null)
                 {
-                    if ((control || live) && line.StartsWith(windowToken, StringComparison.Ordinal))
+                    if (realTask && line.StartsWith(windowToken, StringComparison.Ordinal))
                     {
                         var action = json.Deserialize<string[]>(line.Substring(windowToken.Length));
+                        if (action[0] == "answer")
+                        {
+                            if (pendingTurn != null)
+                                pendingTurn.answer = p.key == "" ? action[1] : action[1].Replace(p.key, "***");
+                            continue;
+                        }
                         if (live && action[0] == "ready")
                         {
                             if (!cancelled)
                             {
+                                FinishTurn("completed");
                                 SetBusy(false, T("● Live", "● 实时会话中"));
                                 Log(T("Live · frame ", "实时会话 · 帧 ") + action[1]);
                                 if (liveReply.Length > 0)
@@ -145,6 +199,9 @@ partial class Desktop
                             else
                                 accepted = await OpenApplication(path, action[0]);
                         }
+                        if (pendingTurn != null && (accepted || location == "active") &&
+                            (action[0] == "verify" || action[0] == "launch" || action[0] == "taskbar"))
+                            pendingTurn.app = action[1];
                         if (!cancelled)
                         {
                             var ack = Encoding.ASCII.GetBytes((location ?? (accepted ? "ok" : "no")) + "\n");
@@ -190,15 +247,24 @@ partial class Desktop
         }
         finally
         {
+            FinishTurn(cancelled ? "stopped" : ok ? "completed" : "failed");
             liveProcess = null;
             if (realTask)
                 SetWindowDisplayAffinity(mainHandle, 0);
             ReleaseJob();
             string result = cancelled ? T("Stopped", "已停止") : ok ? T("Completed", "已完成") : T("Failed", "失败");
             SetBusy(false, result);
-            Log(result);
-            if (realTask)
-                ShowPanel(cancelled || liveReply == "" ? result : liveReply.Trim(), false);
+            if (resetOnStop)
+            {
+                resetOnStop = false;
+                NewConversation();
+            }
+            else
+            {
+                Log(result);
+                if (realTask)
+                    ShowPanel(cancelled || liveReply == "" ? result : liveReply.Trim(), false);
+            }
         }
     }
 

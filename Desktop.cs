@@ -176,7 +176,7 @@ partial class Desktop
         };
         Get<Button>("Clear").Click += delegate
         {
-            output.Clear();
+            NewConversation();
         };
         Get<Button>("Test").Click += delegate
         {
@@ -240,7 +240,9 @@ partial class Desktop
         Get<Button>("Save").Content = T("Save", "保存设置");
         Get<Button>("Run").Content = T("Run preview", "开始预览");
         Get<Button>("Stop").Content = T("Stop", "停止");
-        Get<Button>("Clear").Content = T("Clear", "清空");
+        Get<Button>("Clear").Content = T("New chat", "新对话");
+        Get<Button>("Clear").ToolTip = T("Clear the last six turns and end the live session.",
+                                         "清空最近六轮上下文和活动记录，并断开实时会话。");
         var state = Get<TextBlock>("State");
         string[] en = { "Ready", "Working…", "Stopped", "Completed", "Failed" };
         string[] cn = { "就绪", "处理中…", "已停止", "已完成", "失败" };
@@ -386,6 +388,7 @@ partial class Desktop
         foreach (string id in new[] { "Settings", "Mode", "Autonomous" })
             Get<UIElement>(id).IsEnabled = unlocked;
         Get<CheckBox>("Live").IsEnabled = unlocked && vendor.SelectedIndex != 7;
+        Get<Button>("Clear").IsEnabled = !busy;
         Get<Button>("Run").IsEnabled = prompt.IsEnabled = !busy;
         Get<Button>("Stop").IsEnabled = !unlocked || microphone != null;
         Get<Button>("Talk").IsEnabled = !busy && !continuous;

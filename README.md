@@ -14,10 +14,14 @@ The floating answer appears above your desktop. The screenshots show the English
 
 ## Quick start
 
-1. Download **Freefall-Windows-x64-v0.3.2.zip** under [Release assets](https://github.com/wuhene/freefall-windows/releases/latest). The GitHub source archives require a build.
+1. Download **Freefall-Windows-x64-v0.3.3.zip** under [Release assets](https://github.com/wuhene/freefall-windows/releases/latest). The GitHub source archives require a build.
 2. Verify its SHA-256 against **SHA256SUMS**. The app is unsigned. Extract the whole ZIP to a short writable path on Windows x64. Open **FreefallDesk.exe**. The ZIP includes Python and the Freefall runtime.
 3. Select a provider. Try **Offline demo** for a simulated plan with no screen capture. Switch back to a real model and select the desired mode. The language menu switches between English and Simplified Chinese.
 4. Enter a task and press **Enter** to send. Use **Shift + Enter** for a new line. The app excludes its window from capture. It minimizes only if the model requests desktop input, then captures a fresh frame. Results appear in a floating panel. **Freefall ↗** returns to the main window.
+
+## Follow-ups
+
+The window keeps up to six recent requests, short replies, verified app names and task outcomes in memory. Follow-ups use this text even after Stop or a failed task. No screenshots or action logs are added to this history. The selected model receives the context on subsequent requests, including in single-task mode. **New chat** clears local context and ends an idle live session. Closing the app or sending to a different provider, model or endpoint resets the context. Gemini Live uses its own session context.
 
 ## Live session
 
@@ -68,10 +72,10 @@ Save edits before switching profiles. Editing an endpoint clears its key. Codex 
 Use Windows x64, Git, Rust with Cargo, PowerShell and the .NET Framework 4.x WPF compiler. From the repository root, run:
 
 ```powershell
-.\package.ps1 -Version v0.3.2
+.\package.ps1 -Version v0.3.3
 ```
 
-This verifies and extracts the pinned upstream MSI, builds the native adapter from pinned Freefall sources and the GUI, runs offline tests and writes the portable ZIP plus SHA-256 to `dist\v0.3.2`. Supply `-Msi <path>` to use an existing MSI. Use a fresh destination for each build. See [version history](releases/README.md).
+This verifies and extracts the pinned upstream MSI, builds the native adapter from pinned Freefall sources and the GUI, runs offline tests and writes the portable ZIP plus SHA-256 to `dist\v0.3.3`. Supply `-Msi <path>` to use an existing MSI. Use a fresh destination for each build. See [version history](releases/README.md).
 
 ## Credits and license
 

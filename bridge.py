@@ -102,6 +102,7 @@ class ActivitySocket:
         self.autonomous = autonomous
         self.native = native
         self.last_done = None
+        self.said = ""
         self.socket = socket
         self.error = None
 
@@ -121,7 +122,8 @@ class ActivitySocket:
             if self.native:
                 print(self.error, flush=True)
         if packet.get("type") == "say":
-            print(packet["data"].get("text", ""), flush=True)
+            self.said = packet["data"].get("text", "")
+            print(self.said, flush=True)
         if packet.get("type") == "confirm.request":
             prefix = ("Auto-approved / 自主执行 · " if self.autonomous else
                       "Blocked / 已拦截（自主执行未开启） · ")
@@ -360,6 +362,7 @@ async def desktop(cfg, data, controller, *, fixture=False):
             task = data["task"]
             while task:
                 sockets[0].error = sockets[0].last_done = None
+                sockets[0].said = ""
                 if data.get("control"):
                     enabled = autonomous and session.owner and session.mode == "drive" and not session.confirmations
                     if enabled != autonomous:
@@ -372,11 +375,23 @@ async def desktop(cfg, data, controller, *, fixture=False):
                 await asyncio.wait_for(backend.send_text(task), 150)
                 if sockets[0].error:
                     raise RuntimeError(sockets[0].error)
+                if not native and "history" in data and data.get("windowToken") and not data.get("preview"):
+                    answer = backend.answer or sockets[0].said
+                    if not answer and sockets[0].last_done:
+                        answer = sockets[0].last_done[5:].strip().strip('"')
+                    if answer:
+                        print(data["windowToken"] + json.dumps(["answer", answer[:800]]), flush=True)
                 if not data.get("live"):
                     break
                 print(data["windowToken"] + json.dumps(["ready", str(session.ring.newest().seq)]), flush=True)
                 raw = await next_input(session, proc)
-                task = json.loads(raw) if raw else ""
+                next_turn = json.loads(raw) if raw else ""
+                if isinstance(next_turn, dict):
+                    data["history"] = next_turn.get("history", [])
+                    task = next_turn["task"]
+                else:
+                    data.pop("history", None)
+                    task = next_turn
                 if not isinstance(task, str) or session not in hub.sessions or not session.live:
                     raise RuntimeError("Session ended")
         finally:
