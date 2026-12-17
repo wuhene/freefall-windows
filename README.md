@@ -14,7 +14,7 @@ The floating answer appears above your desktop. The screenshots show the English
 
 ## Quick start
 
-1. Download **Freefall-Windows-x64-v0.3.0.zip** under [Release assets](https://github.com/wuhene/freefall-windows/releases/latest). The GitHub source archives require a build.
+1. Download **Freefall-Windows-x64-v0.3.1.zip** under [Release assets](https://github.com/wuhene/freefall-windows/releases/latest). The GitHub source archives require a build.
 2. Verify its SHA-256 against **SHA256SUMS**. The app is unsigned. Extract the whole ZIP to a short writable path on Windows x64. Open **FreefallDesk.exe**. The ZIP includes Python and the Freefall runtime.
 3. Select a provider. Try **Offline demo** for a simulated plan with no screen capture. Switch back to a real model and select the desired mode. The language menu switches between English and Simplified Chinese.
 4. Enter a task and press **Enter** to send. Use **Shift + Enter** for a new line. The app excludes its window from capture. It minimizes only if the model requests desktop input, then captures a fresh frame. Results appear in a floating panel. **Freefall ↗** returns to the main window.
@@ -34,9 +34,9 @@ Check **Live session** and send a message. The native Freefall Windows client ca
 | Ask screen | Sends one screen image and your question to the selected model. No input is posted, even if the response contains commands. |
 | Preview | Shows planned commands in Activity without executing them. |
 
-For a local launch, include the exact Start menu shortcut name in your request. Only local executables with no shortcut arguments are eligible. The model sees the initial screenshot even for a local launch. Some system tools, elevated windows and input gestures are unsupported.
+When you name an app, the model can choose its taskbar button, a local shortcut, or desktop navigation. The client verifies the foreground app before continuing a combined launch and read request. For a local launch, include the exact Start menu shortcut name in your request. Only local executables with no shortcut arguments are eligible. The model sees the initial screenshot even for a local launch. Some system tools, elevated windows and input gestures are unsupported.
 
-**Double Esc or Stop** interrupts a task. The native client blocks operations that require additional confirmation. Changes already made are not rolled back. Supervise control sessions. The model can misinterpret intent. Choose **Ask screen** for guaranteed read-only answers.
+**Double Esc or Stop** interrupts a task. **Auto-approve** in Desktop control lets the model directly send, delete, submit and close without per-action confirmation. This option is saved locally and off by default. Freefall deny rules and Windows permissions still apply. Changes already made are not rolled back. Supervise control sessions. The model can misinterpret intent. Choose **Ask screen** for guaranteed read-only answers.
 
 ## Voice
 
@@ -68,10 +68,10 @@ Save edits before switching profiles. Editing an endpoint clears its key. Codex 
 Use Windows x64, Git, Rust with Cargo, PowerShell and the .NET Framework 4.x WPF compiler. From the repository root, run:
 
 ```powershell
-.\package.ps1 -Version v0.3.0
+.\package.ps1 -Version v0.3.1
 ```
 
-This verifies and extracts the pinned upstream MSI, builds the native adapter from pinned Freefall sources and the GUI, runs offline tests and writes the portable ZIP plus SHA-256 to `dist\v0.3.0`. Supply `-Msi <path>` to use an existing MSI. Use a fresh destination for each build. See [version history](releases/README.md).
+This verifies and extracts the pinned upstream MSI, builds the native adapter from pinned Freefall sources and the GUI, runs offline tests and writes the portable ZIP plus SHA-256 to `dist\v0.3.1`. Supply `-Msi <path>` to use an existing MSI. Use a fresh destination for each build. See [version history](releases/README.md).
 
 ## Credits and license
 

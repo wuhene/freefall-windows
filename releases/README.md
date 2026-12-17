@@ -6,6 +6,7 @@ Each version has its own directory with bilingual notes. Download portable files
 
 | Version / 版本 | Windows x64 | Notes / 说明 |
 | --- | --- | --- |
+| v0.3.1 | [ZIP](https://github.com/wuhene/freefall-windows/releases/download/v0.3.1/Freefall-Windows-x64-v0.3.1.zip) | [Taskbar and auto-approval / 任务栏和自主执行](v0.3.1/README.md) |
 | v0.3.0 | [ZIP](https://github.com/wuhene/freefall-windows/releases/download/v0.3.0/Freefall-Windows-x64-v0.3.0.zip) | [Freefall Live sessions / 实时会话](v0.3.0/README.md) |
 | v0.2.2 | [ZIP](https://github.com/wuhene/freefall-windows/releases/download/v0.2.2/Freefall-Windows-x64-v0.2.2.zip) | [Harness decisions / DSH 结构化判断](v0.2.2/README.md) |
 | v0.2.1 | [ZIP](https://github.com/wuhene/freefall-windows/releases/download/v0.2.1/Freefall-Windows-x64-v0.2.1.zip) | [Model-directed tasks / 模型判断任务意图](v0.2.1/README.md) |

@@ -98,7 +98,8 @@ def register_harness(effort):
 class ActivitySocket:
     """Surface commands while retaining the native client's mode and safety checks."""
 
-    def __init__(self, socket, native=False):
+    def __init__(self, socket, native=False, autonomous=False):
+        self.autonomous = autonomous
         self.native = native
         self.last_done = None
         self.socket = socket
@@ -122,7 +123,8 @@ class ActivitySocket:
         if packet.get("type") == "say":
             print(packet["data"].get("text", ""), flush=True)
         if packet.get("type") == "confirm.request":
-            print("Blocked / 已拦截 · " + packet["data"]["summary"], flush=True)
+            prefix = "Auto-approved / 自主执行 · " if self.autonomous else "Blocked / 已拦截 · "
+            print(prefix + packet["data"]["summary"], flush=True)
         if packet.get("type") == "computer.commands":
             for cmd in packet["data"]["cmds"]:
                 line = cmd.get("line", "")
@@ -144,6 +146,7 @@ async def run(data: dict) -> None:
     cfg = Config(
         provider=vendor + ":" + model,
         decider="local",
+        confirmations=not (control and data.get("autonomous") is True and not data.get("preview")),
         grounder="",
         data_dir=str(LOCAL),
         log_sessions=False,
@@ -315,12 +318,13 @@ async def desktop(cfg, data, controller, *, fixture=False):
     hub = Hub(cfg, owner_token=token)
     sockets = []
     native = data["vendor"] == "gemini-live"
+    autonomous = data.get("control") is True and not cfg.confirmations
 
     async def accept(socket):
         if sockets:
             await socket.close(1008, "Single session only")
             return
-        wrapper = ActivitySocket(socket, native)
+        wrapper = ActivitySocket(socket, native, autonomous)
         sockets.append(wrapper)
         await hub.websocket(wrapper)
 
@@ -332,7 +336,7 @@ async def desktop(cfg, data, controller, *, fixture=False):
             env={k: v for k, v in os.environ.items() if k not in sum(cfg.key_envs.values(), [])},
         )
         try:
-            mode = "drive" if data.get("control") else "preview"
+            mode = "autonomous" if autonomous else "drive" if data.get("control") else "preview"
             source = "fixture" if fixture else "real"
             proc.stdin.write(f"ws://127.0.0.1:{port}/v1/session\n{token}\n{mode}\n{source}\n".encode())
             await proc.stdin.drain()

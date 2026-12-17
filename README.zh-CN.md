@@ -10,7 +10,7 @@
 
 ## 下载与运行
 
-1. 打开 [GitHub Releases](https://github.com/wuhene/freefall-windows/releases/latest)，在 Assets 里下载 **Freefall-Windows-x64-v0.3.0.zip**。GitHub 自动生成的 Source code 是源码包，需要自行编译。
+1. 打开 [GitHub Releases](https://github.com/wuhene/freefall-windows/releases/latest)，在 Assets 里下载 **Freefall-Windows-x64-v0.3.1.zip**。GitHub 自动生成的 Source code 是源码包，需要自行编译。
 2. 使用 PowerShell 的 `Get-FileHash` 核对发布页的 **SHA256SUMS**。客户端未签名，Windows 可能提示未知发布者。
 3. 将整个 ZIP 解压到较短的可写路径，双击 **FreefallDesk.exe**。保留同目录下的文件和子目录。已内置 Freefall 运行组件和 Python。
 4. 初次体验可选择“离线演示”，点击“开始预览”。该模式使用模拟画面，无需账号、联网或共享屏幕。
@@ -34,9 +34,9 @@
 | 屏幕问答 | 发送一张主屏幕截图和问题，只展示答案，不向桌面发送输入。 |
 | 预览模式 | 只列出操作计划，不执行。 |
 
-输入“打开飞书”时，客户端会尝试按名称直接启动开始菜单中指向本地 EXE 且无参数的快捷方式，启动前模型同样会收到首张截图。部分系统工具、管理员窗口和手势不支持。
+模型可以根据画面和应用信息选择任务栏按钮、开始菜单快捷方式或桌面导航。组合任务在切换应用后检查前台窗口，再读取新画面。快捷方式须指向无参数的本地 EXE。部分系统工具、管理员窗口和手势不支持。
 
-**连按两次 Esc 或点击停止**可中断任务。原生客户端会拦截需要额外确认的操作，已完成的动作不会回滚。模型可能误判意图，仅需了解屏幕时请选“屏幕问答”。
+**连按两次 Esc 或点击停止**可中断任务。「桌面接管」中的「自主执行」允许模型直接发送、删除、提交和关闭窗口，无需逐步确认。开关默认关闭，选择会保存在本机。Freefall 的禁止规则和 Windows 权限仍有效。已完成的动作不会回滚。模型可能误判意图，仅需了解屏幕时请选“屏幕问答”。
 
 ## 语音
 
@@ -68,10 +68,10 @@
 在 Windows x64、Git、Rust 和 Cargo、PowerShell 和 .NET Framework 4.x WPF 编译环境下，从仓库根目录执行：
 
 ```powershell
-.\package.ps1 -Version v0.3.0
+.\package.ps1 -Version v0.3.1
 ```
 
-脚本下载并校验上游 MSI，提取运行组件、从固定版本上游源码编译原生客户端、编译界面、运行离线测试，最后将 ZIP 和 SHA-256 校验值写入 `dist\v0.3.0`。可用 `-Msi <路径>` 指定已有安装包。重复构建时请使用新的目标目录。
+脚本下载并校验上游 MSI，提取运行组件、从固定版本上游源码编译原生客户端、编译界面、运行离线测试，最后将 ZIP 和 SHA-256 校验值写入 `dist\v0.3.1`。可用 `-Msi <路径>` 指定已有安装包。重复构建时请使用新的目标目录。
 
 ## 来源与许可
 

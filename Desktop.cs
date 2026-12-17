@@ -144,6 +144,17 @@ partial class Desktop
             DescribeProfile();
         };
         Get<CheckBox>("Live").Click += delegate { DescribeProfile(); };
+        var auto = Get<CheckBox>("Autonomous");
+        var autoFile = Path.Combine(Path.GetDirectoryName(file), "autonomous.txt");
+        auto.IsChecked = File.Exists(autoFile) && File.ReadAllText(autoFile).Trim() == "on";
+        auto.Click += delegate {
+            DescribeProfile();
+            try {
+                Directory.CreateDirectory(Path.GetDirectoryName(file));
+                File.WriteAllText(autoFile, auto.IsChecked == true ? "on" : "off");
+            }
+            catch (Exception ex) { Log(ex.Message); }
+        };
         vendor.ItemsSource = names;
         vendor.SelectionChanged += delegate
         {
@@ -210,6 +221,9 @@ partial class Desktop
         Get<ComboBoxItem>("ControlMode").Content = T("Desktop control", "桌面接管");
         Get<ComboBoxItem>("PlanMode").Content = T("Preview", "预览模式");
         Get<TextBlock>("Shortcut").Text = T("Enter to send · Shift + Enter ↵", "回车发送 · Shift + 回车换行");
+        Get<CheckBox>("Autonomous").Content = T("Auto-approve", "自主执行");
+        Get<CheckBox>("Autonomous").ToolTip = T("Allows sending, deleting and closing without asking. Saved on this PC.",
+            "允许模型直接发送、删除、关闭窗口，不再逐步确认。此选项在本机保存。");
         Get<CheckBox>("Live").Content = T("Live session", "实时会话");
         Get<CheckBox>("Live").ToolTip = T("Start on send. Stop ends capture and unlocks model settings.",
                                           "发送后持续采集，点击停止结束会话并解锁模型设置。");
@@ -293,8 +307,15 @@ partial class Desktop
                       : T("Use a vision model. Test sends a short text request. Windows encrypts saved keys. Editing " +
                               "the URL clears the key.",
                           "请选择视觉模型。测试会发送简短文本。保存时用 Windows 账户加密，更改地址会清空密钥。");
+        var autonomous = Get<CheckBox>("Autonomous");
+        autonomous.Visibility = Controlling && !demo ? Visibility.Visible : Visibility.Collapsed;
         Get<TextBlock>("Notice").Text =
             demo ? T("Offline demo · synthetic screen only.", "离线演示 · 仅使用模拟画面。")
+            : Controlling && autonomous.IsChecked == true
+                ? (vendor.SelectedIndex == 10 ? T("Gemini streams screen changes. ", "持续向 Gemini 发送变化画面。")
+                    : Get<CheckBox>("Live").IsChecked == true ? T("Continuous local capture. ", "持续本地采集。")
+                    : T("Shares the screen. ", "发送屏幕画面。")) +
+                    T("AI can send or delete without asking. Double Esc stops.", "AI 可直接发送或删除，无需确认。连按两次 Esc 停止。")
             : vendor.SelectedIndex == 10
                 ? T("Continuously shares screen changes with Gemini until Stop. Desktop control can click and type.",
                     "持续向 Gemini 发送变化画面直至停止。桌面接管可点击和输入。")
@@ -362,7 +383,7 @@ partial class Desktop
     {
         busy = value;
         bool unlocked = !busy && liveProcess == null;
-        foreach (string id in new[] { "Settings", "Mode" })
+        foreach (string id in new[] { "Settings", "Mode", "Autonomous" })
             Get<UIElement>(id).IsEnabled = unlocked;
         Get<CheckBox>("Live").IsEnabled = unlocked && vendor.SelectedIndex != 7;
         Get<Button>("Run").IsEnabled = prompt.IsEnabled = !busy;

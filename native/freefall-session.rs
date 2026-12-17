@@ -20,10 +20,13 @@ fn run() -> Result<(), String> {
     let fixture = next()? == "fixture";
     cfg.mode = match mode.as_str() {
         "preview" => Mode::DryRun,
-        "drive" => Mode::Drive,
+        "drive" | "autonomous" => Mode::Drive,
         _ => return Err("missing mode selection".into()),
     };
-    cfg.drive_consent = mode == "drive";
+    cfg.drive_consent = mode == "drive" || mode == "autonomous";
+    if mode == "autonomous" {
+        cfg.confirm = freefall_client_core::safety::ConfirmPolicy::Approve;
+    }
     drop(lines);
     let transport = WsTransport::connect(&url, Duration::from_secs(6))?;
     let backends = if fixture {

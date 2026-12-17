@@ -85,10 +85,31 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(seen[0][2:], (1280, False))
         self.assertEqual(sum(c.args[0] == "blue" for c in output.call_args_list), 2)
 
+    def test_model_selects_app_method(self):
+        m = runpy.run_path(str(Path(__file__).with_name("desktop_control.py")))
+        switch = m["switch_application"]
+        session = MagicMock()
+        session.ring.newest.return_value = MagicMock(width=1280, height=720)
+        session.live.frame_held.return_value = False
+        session.live_act = AsyncMock(return_value=["command (ok)"])
+        point = "point 206 1410 2560 1440"
+        ui = AsyncMock(side_effect=[True, point, point, True, "no"])
+        with patch.dict(switch.__globals__, request_window=ui), patch("builtins.print"):
+            self.assertTrue(asyncio.run(switch(session, {}, "launch", "Demo")))
+            session.live_act.assert_not_awaited()
+            self.assertTrue(asyncio.run(switch(session, {}, "taskbar", "Demo")))
+            self.assertEqual([call.args[0] for call in session.live_act.await_args_list],
+                             [["move 103 705"], ["click 103 705 left"]])
+            self.assertFalse(asyncio.run(switch(session, {}, "taskbar", "Demo")))
+            self.assertEqual([call.args[1] for call in ui.await_args_list],
+                             ["launch", "taskbar", "taskbar", "verify", "taskbar"])
+
     def test_read_only_mode_rejects_action(self):
         decision = runpy.run_path(str(Path(__file__).with_name("desktop_control.py")))["decision"]
         with self.assertRaises(RuntimeError):
             decision("ACT", False)
+        with self.assertRaises(RuntimeError):
+            decision("TASKBAR Demo", False)
         self.assertEqual(decision('say "answer"', True), ("answer", "answer"))
 
     def test_harness_structured_decisions(self):

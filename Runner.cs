@@ -88,7 +88,8 @@ partial class Desktop
                 job = NewJob(proc);
                 var errors = proc.StandardError.ReadToEndAsync();
                 var windowToken = Guid.NewGuid().ToString("N");
-                var request = new { p.vendor, p.model,  p.url,   p.key,   task = task, test = test,
+                bool autonomous = control && Get<System.Windows.Controls.CheckBox>("Autonomous").IsChecked == true;
+                var request = new { autonomous, p.vendor, p.model,  p.url,   p.key,   task = task, test = test,
                                     zh = zh,  p.effort, control, preview, live, windowToken };
                 if (live)
                     liveProcess = proc;
@@ -114,20 +115,39 @@ partial class Desktop
                         if (!control)
                             continue;
                         bool accepted = false;
+                        string location = null;
+                        if (action[0] == "options")
+                        {
+                            var taskText = liveTask;
+                            var options = await Task.Run(() => ApplicationOptions(taskText));
+                            if (!cancelled)
+                                await Submit(proc, options);
+                            continue;
+                        }
                         if (!cancelled && action[0] == "minimize")
                         {
                             window.WindowState = WindowState.Minimized;
                             await Task.Delay(380);
                             accepted = !cancelled;
                         }
-                        else if (!cancelled && action[0] == "launch" &&
+                        else if (!cancelled && (action[0] == "launch" ||
+                                 action[0] == "taskbar" || action[0] == "verify") &&
                                  liveTask.IndexOf(action[1], StringComparison.OrdinalIgnoreCase) >= 0)
                         {
-                            accepted = TryOpenApplication(action[1]);
+                            var path = ResolveApplication(action[1]);
+                            if (action[0] == "taskbar")
+                            {
+                                if (path != null && IsForegroundApplication(path))
+                                    location = "active";
+                                else
+                                    location = await Task.Run(() => TaskbarPoint(action[1]));
+                            }
+                            else
+                                accepted = await OpenApplication(path, action[0]);
                         }
                         if (!cancelled)
                         {
-                            var ack = Encoding.ASCII.GetBytes(accepted ? "ok\n" : "no\n");
+                            var ack = Encoding.ASCII.GetBytes((location ?? (accepted ? "ok" : "no")) + "\n");
                             await proc.StandardInput.BaseStream.WriteAsync(ack, 0, ack.Length);
                             await proc.StandardInput.BaseStream.FlushAsync();
                         }
@@ -159,7 +179,7 @@ partial class Desktop
                 await Task.Run(() => proc.WaitForExit());
                 string stderr = await errors;
                 ok = proc.ExitCode == 0;
-                if (!ok && !cancelled && stderr.Length > 0)
+                if (!ok && !cancelled && stderr.Length > 0 && liveReply.Length == 0)
                     Log(T("Runtime error. Check the installation.", "运行组件报错，请检查安装目录。"));
             }
         }
