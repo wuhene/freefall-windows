@@ -36,15 +36,41 @@ def worker(**data):
     "requires extracted Windows runtime",
 )
 class DesktopTests(unittest.TestCase):
-    def test_control_requires_a_target(self):
-        result = worker(vendor="chatgpt", control=True, task="Test")
+    def test_control_requires_explicit_task(self):
+        result = worker(vendor="chatgpt", control=True, task="")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("visible target", result.stdout)
+        self.assertIn("explicit task", result.stdout)
 
     def test_demo_cannot_control(self):
-        result = worker(vendor="fake", model="demo", control=True, task="Test", app="Fixture.exe")
+        result = worker(vendor="fake", model="demo", control=True, task="Test")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("visible target", result.stdout)
+        self.assertIn("real provider", result.stdout)
+
+    def test_desktop_questions_do_not_drive(self):
+        m = runpy.run_path(str(Path(__file__).with_name("desktop_control.py")))
+        run = m["run"]
+        with patch.dict(
+            run.__globals__, capture=MagicMock(return_value=(object(), None)), answer=AsyncMock(), Desktop=MagicMock()
+        ) as env:
+            asyncio.run(run(None, {"control": True, "task": "看我屏幕现在是什么"}))
+            asyncio.run(run(None, {"control": False, "task": "Click the icon"}))
+            env["Desktop"].assert_not_called()
+            self.assertEqual(env["answer"].await_count, 2)
+
+    def test_windows_input_mapping(self):
+        m = runpy.run_path(str(Path(__file__).with_name("desktop_control.py")))
+        frame = m["Frame"](b"", 100, 100, 0)
+
+        def plan(line):
+            return m["actions"](m["parse_line"](line, width=100, height=100), frame, (200, 300))
+
+        point, batch = plan("click 20 40")
+        self.assertEqual(point, (40, 120))
+        self.assertEqual([x.value.mouse.flags for x in batch], [2, 4])
+        self.assertEqual(len(plan("press ctrl+a")[1]), 4)
+        self.assertEqual(len(plan('type "测试"')[1]), 4)
+        with self.assertRaises(ValueError):
+            plan("press win+r")
 
     def test_desktop_precedes_npm_and_follows_updates(self):
         bridge = runpy.run_path(str(Path(__file__).with_name("bridge.py")))

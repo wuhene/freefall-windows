@@ -19,60 +19,52 @@ partial class Desktop
 
     async void Start(bool test)
     {
-        if (busy)
+        if (busy || IsListeningOnce)
             return;
         Profile p = Read();
-        string task = prompt.Text.Trim(), target = scope.Text.Trim();
+        string task = prompt.Text.Trim();
         bool control = Controlling && !test;
-        if (control)
+        bool realTask = !test && p.vendor != "fake";
+        bool preview = Get<System.Windows.Controls.ComboBox>("Mode").SelectedIndex == 2;
+        if (realTask && task == "")
         {
-            if (p.vendor == "fake")
-                return;
-            try
-            {
-                if (TryOpenApplication(task))
-                    return;
-            }
-            catch (Exception e)
-            {
-                Log(e.Message);
-                return;
-            }
-            RefreshApps();
-            if (!scope.Items.Contains(target))
-            {
-                Log(T("Select a visible target app first.", "请先从目标应用列表选择一个已打开的窗口。"));
-                return;
-            }
+            prompt.Focus();
+            return;
         }
-        if (p.vendor != "fake" && !test)
+        if (realTask)
         {
-            if (task == "" || target == "")
+            Log("› " + task);
+            if (control)
             {
-                Log(T("Enter a task and select a screen.", "请输入任务并选择共享范围。"));
-                return;
+                try
+                {
+                    if (TryOpenApplication(task))
+                    {
+                        prompt.Clear();
+                        return;
+                    }
+                }
+                catch (Exception e)
+                {
+                    Log(e.Message);
+                    return;
+                }
             }
-            string dest = p.vendor == "chatgpt" ? "ChatGPT · Codex"
-                          : p.vendor == "harness"
-                              ? T("DeepSeek Harness (may retain screenshots)", "DeepSeek Harness（可能保留截图）")
-                              : p.url;
-            if (MessageBox.Show(window,
-                                (control
-                                     ? T("Allow real clicks and typing in this app and share its screen and UI text?",
-                                         "允许实际点击和输入，并向模型发送该应用画面和界面文本？")
-                                     : T("Send the task, screen and UI text to this provider?",
-                                         "确认向以下服务发送任务、画面和界面文本？")) +
-                                    "\n\n" + target + "\n→ " + dest + "   " + p.model,
-                                "Freefall", MessageBoxButton.OKCancel, MessageBoxImage.Question,
-                                MessageBoxResult.Cancel) != MessageBoxResult.OK)
-                return;
+            prompt.Clear();
+            window.WindowState = WindowState.Minimized;
+            ShowPanel(T("Reading screen…", "正在读取屏幕…"), true);
         }
         cancelled = false;
         SetBusy(true, T("Working…", "处理中…"));
         Log(names[vendor.SelectedIndex] + "  ·  " + (test ? T("Connection test", "连接测试") : p.model));
         bool ok = false;
+        string reply = "";
+        if (realTask)
+            await Task.Delay(380);
         try
         {
+            if (cancelled)
+                return;
             var info =
                 new ProcessStartInfo(Path.Combine(root, @"brain\python\python.exe"), "-I -B -X utf8 -u bridge.py");
             info.WorkingDirectory = root;
@@ -85,9 +77,8 @@ partial class Desktop
                 // The child waits on stdin until the process tree is bound to this window.
                 job = NewJob(proc);
                 var errors = proc.StandardError.ReadToEndAsync();
-                var request =
-                    new { p.vendor,    p.model, p.url,    p.key,  task = task, app = target == full ? "" : target,
-                          test = test, zh = zh, p.effort, control };
+                var request = new { p.vendor,    p.model, p.url,    p.key,   task = task,
+                                    test = test, zh = zh, p.effort, control, preview };
                 byte[] bytes = Encoding.UTF8.GetBytes(json.Serialize(request) + "\n");
                 await proc.StandardInput.BaseStream.WriteAsync(bytes, 0, bytes.Length);
                 proc.StandardInput.BaseStream.Close();
@@ -108,7 +99,15 @@ partial class Desktop
                         Log(T("Available models: ", "可用模型  ") + string.Join(", ", models));
                     }
                     else if (line != "")
-                        Log(p.key == "" ? line : line.Replace(p.key, "***"));
+                    {
+                        var safe = p.key == "" ? line : line.Replace(p.key, "***");
+                        Log(safe);
+                        if (realTask)
+                        {
+                            reply += safe + "\n";
+                            ShowPanel(reply.Trim(), true);
+                        }
+                    }
                 }
                 await Task.Run(() => proc.WaitForExit());
                 string stderr = await errors;
@@ -128,6 +127,8 @@ partial class Desktop
             string result = cancelled ? T("Stopped", "已停止") : ok ? T("Completed", "已完成") : T("Failed", "失败");
             SetBusy(false, result);
             Log(result);
+            if (realTask)
+                ShowPanel(cancelled || reply == "" ? result : reply.Trim(), false);
         }
     }
 

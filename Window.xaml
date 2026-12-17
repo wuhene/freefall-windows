@@ -1,6 +1,6 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- Title="Freefall Desktop" Background="#F4F5F7" Foreground="#19202B" FontFamily="Segoe UI, Microsoft YaHei UI"
- FontSize="14" Width="940" Height="675" MinWidth="835" MinHeight="605" WindowStartupLocation="CenterScreen">
+ Title="Freefall Windows 0.2.0" Background="#F4F5F7" Foreground="#19202B" FontFamily="Segoe UI, Microsoft YaHei UI"
+ FontSize="14" Width="990" Height="730" MinWidth="905" MinHeight="665" WindowStartupLocation="CenterScreen">
  <Window.Resources>
   <Style TargetType="Button">
    <Setter Property="Foreground" Value="#253043"/><Setter Property="Background" Value="#EDF0F4"/>
@@ -36,8 +36,9 @@
    <TextBlock Text="Windows" VerticalAlignment="Center" Foreground="#657187"/>
    <ComboBox DockPanel.Dock="Right" Name="LanguagePicker" Margin="14,0,0,0" Width="118" Height="34" Padding="8,5" ToolTip="Language / 语言"/>
    <ComboBox Name="Mode" Width="180" Height="34" Padding="9,5" HorizontalAlignment="Right" Foreground="#A43614" FontWeight="SemiBold">
-    <ComboBoxItem Name="PreviewMode" Content="Preview" IsSelected="True"/>
-    <ComboBoxItem Name="ControlMode" Content="Control app"/>
+    <ComboBoxItem Name="PreviewMode" Content="Ask screen"/>
+    <ComboBoxItem Name="ControlMode" Content="Desktop control" IsSelected="True"/>
+    <ComboBoxItem Name="PlanMode" Content="Preview"/>
    </ComboBox>
   </DockPanel>
   <Grid Grid.Row="1">
@@ -75,15 +76,18 @@
        <TextBlock Name="State" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="#147569"/>
       </DockPanel>
       <TextBox Name="Prompt" Margin="0,15,0,12" Height="98" VerticalContentAlignment="Top" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxLength="6000" FontSize="16" Background="#F6F7F9" Padding="12"/>
-      <DockPanel Name="Target">
-       <TextBlock Name="ShareLabel" Text="Share" VerticalAlignment="Center" Margin="0,0,12,0"/>
-       <ComboBox Name="Scope" IsEditable="True" IsTextSearchEnabled="False"/>
+      <DockPanel>
+       <Button Name="Talk" Padding="12,7" Content="Speak"/>
+       <TextBlock Text="Ctrl + Alt + Space" Foreground="#667184" FontSize="12" Margin="10,0,4,0" VerticalAlignment="Center"/>
+       <CheckBox Name="Direct" Content="No wake word" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0,0,0" IsEnabled="False"/>
+       <CheckBox Name="HandsFree" Content="Hands-free" HorizontalAlignment="Right" VerticalAlignment="Center"/>
       </DockPanel>
+      <TextBlock Name="MicState" TextWrapping="Wrap" Foreground="#137267" FontSize="13" Margin="0,9,0,0"/>
       <TextBlock Name="Notice" FontSize="13" Foreground="#606D83" Margin="0,10,0,17"/>
       <DockPanel>
        <Button DockPanel.Dock="Right" Content="Run preview" Name="Run" Background="#DE431B" Foreground="White" Padding="24,10"/>
        <Button DockPanel.Dock="Right" Content="Stop" Name="Stop" Margin="0,0,9,0"/>
-       <TextBlock Text="Ctrl + Enter" VerticalAlignment="Center" Foreground="#667184"/>
+       <TextBlock Name="Shortcut" Text="Enter to send" VerticalAlignment="Center" Foreground="#667184"/>
       </DockPanel>
      </StackPanel>
     </Border>

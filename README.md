@@ -4,26 +4,39 @@
 
 An unofficial Windows desktop client based on **[walidboulanouar/freefall](https://github.com/walidboulanouar/freefall)**. Thank you to the Freefall authors and contributors for the screen capture client, planning engine and provider adapters. This project adds a bilingual WPF interface, model profiles, local account integration and portable Windows builds.
 
-**Control Windows apps with natural language.** Launch an installed program by name or let a vision model click controls and enter text in a visible application. Start in Preview to inspect a plan without sending any input.
+**Talk to your Windows desktop.** Ask what is on the screen, launch a program, or let a vision model use the mouse and keyboard across apps. No target application is required.
 
-![Windows app control with DeepSeek Harness and reasoning settings](preview-en.png)
+![Freefall Windows with desktop control, voice options and DeepSeek Harness](preview-en.png)
 
-## Try it in a minute
+The floating answer appears above your desktop. The screenshots show the English UI with sample content.
 
-1. Download **Freefall-Windows-x64-v0.1.0.zip** from [Releases](https://github.com/wuhene/freefall-windows/releases/latest). Choose the portable ZIP under Assets. GitHub's source archives require a build.
-2. Compare the SHA-256 with the release's **SHA256SUMS**. The desktop executable is unsigned. Extract the complete archive to a short writable path on Windows x64, then open **FreefallDesk.exe**. Keep the adjacent files together. The ZIP includes the Freefall runtime and Python.
-3. Choose **Offline demo** and click **Run preview**. The Activity pane shows scripted steps using a synthetic screen. This mode needs no account, screen sharing or network.
-4. For a real preview, select a provider and a vision model. Choose a visible application or the primary display, enter a task and press **Ctrl + Enter**. Review the destination before confirming. A yellow border indicates capture. Follow the plan in Activity. Click **Stop** or press Esc twice to interrupt.
+![Floating answer for a sample image](answer-en.png)
 
-## Control an application
+## Quick start
 
-Choose **Control app** in the top right. This setting resets to Preview on startup.
+1. Download **Freefall-Windows-x64-v0.2.0.zip** under [Release assets](https://github.com/wuhene/freefall-windows/releases/latest). The GitHub source archives require a build.
+2. Verify its SHA-256 against **SHA256SUMS**. The app is unsigned. Extract the whole ZIP to a short writable path on Windows x64. Open **FreefallDesk.exe**. The ZIP includes Python and the Freefall runtime.
+3. Select a provider. Try **Offline demo** for a simulated plan with no screen capture. Switch back to a real model and select the desired mode. The language menu switches between English and Simplified Chinese.
+4. Enter a task and press **Enter** to send. Use **Shift + Enter** for a new line. The window minimizes while the worker reads the primary display. Results appear in a floating panel. **Freefall ↗** returns to the main window.
 
-- **Launch a program** by entering `Open AppName` with its exact Start menu shortcut name. Check the executable path before confirming. This local action only supports shortcuts to local executables without arguments. No screenshot or model request is needed.
-- **Click and type** by choosing an open application under **Target app**, entering a task such as “Type hello into the Name field”, and confirming the target and provider. This uses Freefall's native background input. The application must have a visible window and support the requested UI actions. If multiple windows share the same executable, the native client binds to the first matching process.
-- **Interrupt** with Stop or two presses of Esc. Completed actions are not undone. Commands requiring additional approval are denied. No unrestricted desktop control or voice input is included.
+## Modes
 
-Use the top-right language selector to switch between English and 简体中文. The app remembers this choice. Existing log lines and model responses keep their original language.
+| Mode | Behavior |
+| --- | --- |
+| Desktop control (initial) | Can move the pointer, click, type, scroll and send shortcuts across apps on the primary display. Recognized questions use the answer path. Ordinary tasks start immediately. |
+| Ask screen | Sends one screen image and your question to the selected model. No input is posted, even if the response contains commands. |
+| Preview | Shows planned commands in Activity without executing them. |
+
+To launch a local program directly, use `Open AppName` with the exact name of its Start menu shortcut. Only local executables with no shortcut arguments are eligible. This shortcut does not need a screenshot. Some system tools, elevated windows and input gestures are unsupported.
+
+**Double Esc or Stop** interrupts a task. Some sensitive actions and injected Enter keystrokes ask for confirmation. Changes already made are not rolled back. Supervise control sessions. Question detection uses simple language patterns. Choose **Ask screen** for guaranteed read-only answers.
+
+## Voice
+
+- **Speak** or **Ctrl + Alt + Space** listens for a single request and submits it automatically. Requires an installed Windows dictation recognizer and microphone access.
+- **Hands-free** keeps the microphone active and displays local captions. Say “Hey Freefall” followed by a request, or “小助手” with a Chinese recognizer. Other speech remains local in this mode.
+- **No wake word** is a separate opt-in. Recognized nearby speech can send your screen and start actions without further confirmation. Use only in a private setting. Both microphone options reset to off at launch.
+- Double Esc stops listening. The app doesn't save raw microphone audio. Submitted transcripts can appear in model requests and activity history.
 
 ## Providers
 
@@ -39,7 +52,7 @@ Save edits before switching profiles. Editing an endpoint clears its key. Codex 
 
 ## Privacy
 
-- Tasks can include screen images and application UI text. Full display sharing may include other windows and earlier Activity entries. Prefer a single application where possible.
+- The selected provider can receive the primary display, including private windows. Close sensitive content before sending. Speech recognition and model output can be incorrect.
 - Harness may retain sessions and images locally. The integration requests an empty native tool allowlist, disables MCP and rejects runtime action requests. Local sign-in does not imply offline inference.
 - Windows DPAPI protects saved profiles for the current Windows account. To reset this app, close it and remove `profiles.dat` and `language.txt` from `%LOCALAPPDATA%\FreefallDesk`. This leaves provider logins intact.
 
@@ -48,10 +61,10 @@ Save edits before switching profiles. Editing an endpoint clears its key. Codex 
 Use Windows x64, PowerShell and the .NET Framework 4.x WPF compiler. From the repository root, run:
 
 ```powershell
-.\package.ps1 -Version v0.1.0
+.\package.ps1 -Version v0.2.0
 ```
 
-This verifies and extracts the pinned upstream MSI, builds the GUI, runs offline tests and writes the portable ZIP plus SHA-256 to `dist\v0.1.0`. Supply `-Msi <path>` to use an existing MSI. Use a fresh destination for each build. See [version history](releases/README.md).
+This verifies and extracts the pinned upstream MSI, builds the GUI, runs offline tests and writes the portable ZIP plus SHA-256 to `dist\v0.2.0`. Supply `-Msi <path>` to use an existing MSI. Use a fresh destination for each build. See [version history](releases/README.md).
 
 ## Credits and license
 

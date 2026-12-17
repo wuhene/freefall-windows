@@ -55,14 +55,13 @@ partial class Desktop
                                     new Profile("fake", "", "demo"),
                                     new Profile("harness", "", "deepseek-flash"),
                                     new Profile("deepseek", "https://api.deepseek.com", "deepseek-flash") };
-    string full = T("Full primary display", "整个主屏幕");
     readonly string root = AppDomain.CurrentDomain.BaseDirectory;
     readonly string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                                         "FreefallDesk", "profiles.dat");
     readonly JavaScriptSerializer json = new JavaScriptSerializer();
     Preferences prefs = new Preferences();
     Window window;
-    ComboBox vendor, model, scope, effort;
+    ComboBox vendor, model, effort;
     Dictionary<string, string[]> levels = new Dictionary<string, string[]>();
     string pendingEffort = "";
     TextBox url, prompt, output;
@@ -106,7 +105,6 @@ partial class Desktop
                              if (vendor.SelectedIndex == 0)
                                  RefreshEfforts(effort.SelectedValue as string ?? pendingEffort);
                          }));
-        scope = Get<ComboBox>("Scope");
         url = Get<TextBox>("Url");
         key = Get<PasswordBox>("Key");
         prompt = Get<TextBox>("Prompt");
@@ -142,10 +140,6 @@ partial class Desktop
         };
         Get<ComboBox>("Mode").SelectionChanged += delegate
         {
-            if (Controlling && scope.Text == full)
-                scope.Text = "";
-            if (!Controlling && scope.Text == "")
-                scope.Text = full;
             DescribeProfile();
         };
         vendor.ItemsSource = names;
@@ -161,11 +155,7 @@ partial class Desktop
         {
             key.Clear();
         };
-        scope.DropDownOpened += delegate
-        {
-            RefreshApps();
-        };
-        scope.Text = full;
+        SetupVoice();
         vendor.SelectedIndex = prefs.selected;
         Get<Button>("Save").Click += delegate
         {
@@ -190,10 +180,11 @@ partial class Desktop
         window.Closing += delegate
         {
             Cancel();
+            CloseVoice();
         };
-        window.PreviewKeyDown += (o, e) =>
+        prompt.PreviewKeyDown += (o, e) =>
         {
-            if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control)
+            if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
             {
                 e.Handled = true;
                 Start(false);
@@ -210,16 +201,18 @@ partial class Desktop
 
     void Translate(bool chinese)
     {
-        bool whole = scope.Text == full;
         zh = chinese;
-        full = T("Full primary display", "整个主屏幕");
         names[1] = T("OpenAI compatible", "自定义 · OpenAI 兼容");
         names[7] = T("Offline demo", "离线演示");
-        Get<ComboBoxItem>("PreviewMode").Content = T("Preview", "预览模式");
-        Get<ComboBoxItem>("ControlMode").Content = T("Control app", "操控模式");
+        Get<ComboBoxItem>("PreviewMode").Content = T("Ask screen", "屏幕问答");
+        Get<ComboBoxItem>("ControlMode").Content = T("Desktop control", "桌面接管");
+        Get<ComboBoxItem>("PlanMode").Content = T("Preview", "预览模式");
+        Get<TextBlock>("Shortcut").Text = T("Enter to send · Shift + Enter ↵", "回车发送 · Shift + 回车换行");
+        Get<CheckBox>("HandsFree").Content = T("Hands-free", "全接入");
+        Get<CheckBox>("Direct").Content = T("No wake word", "免唤醒");
+        VoiceLabels();
         Get<TextBlock>("ModelTitle").Text = T("Model settings", "模型设置");
         Get<TextBlock>("TaskTitle").Text = T("New task", "新任务");
-        Get<TextBlock>("ShareLabel").Text = T("Share", "共享范围");
         Get<TextBlock>("ActivityTitle").Text = T("Activity", "活动记录");
         Get<Label>("ProviderLabel").Content = T("Provider", "服务商");
         Get<Label>("ModelLabel").Content = T("Model ID", "模型 ID");
@@ -243,9 +236,6 @@ partial class Desktop
         {
             vendor.Items.Refresh();
             vendor.SelectedIndex = index;
-            string target = scope.Text;
-            scope.ItemsSource = null;
-            scope.Text = whole ? full : target;
             RefreshEfforts(effort.SelectedValue as string ?? "");
             DescribeProfile();
         }
@@ -253,29 +243,6 @@ partial class Desktop
         {
             translating = false;
         }
-    }
-
-    void RefreshApps()
-    {
-        string old = scope.Text;
-        var apps = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var p in Process.GetProcesses())
-            using (p)
-            {
-                try
-                {
-                    if (p.MainWindowHandle != IntPtr.Zero && p.ProcessName != "FreefallDesk")
-                        apps.Add(p.ProcessName + ".exe");
-                }
-                catch (InvalidOperationException)
-                {
-                }
-                catch (System.ComponentModel.Win32Exception)
-                {
-                }
-            }
-        scope.ItemsSource = Controlling ? apps.ToList() : new[] { full }.Concat(apps).ToList();
-        scope.Text = old;
     }
 
     void Select()
@@ -288,7 +255,7 @@ partial class Desktop
             p = defaults[i];
         bool demo = i == 7, codex = i == 0, harness = i == 8;
         if (demo)
-            Get<ComboBox>("Mode").SelectedIndex = 0;
+            Get<ComboBox>("Mode").SelectedIndex = 2;
         Get<ComboBoxItem>("ControlMode").IsEnabled = !demo;
         pendingEffort = p.effort ?? "";
         model.ItemsSource = codex ? models : null;
@@ -299,14 +266,12 @@ partial class Desktop
         url.Text = p.url;
         key.Password = p.key;
         Get<StackPanel>("Api").Visibility = codex || demo || harness ? Visibility.Collapsed : Visibility.Visible;
-        Get<DockPanel>("Target").Visibility = demo ? Visibility.Collapsed : Visibility.Visible;
         DescribeProfile();
     }
 
     void DescribeProfile()
     {
-        Get<Button>("Run").Content = Controlling ? T("Run task", "执行任务") : T("Run preview", "开始预览");
-        Get<TextBlock>("ShareLabel").Text = Controlling ? T("Target app", "目标应用") : T("Share", "共享范围");
+        Get<Button>("Run").Content = T("Send", "发送");
         bool demo = vendor.SelectedIndex == 7, codex = vendor.SelectedIndex == 0, harness = vendor.SelectedIndex == 8;
         Get<TextBlock>("Hint").Text =
             codex     ? T("Uses your signed-in Codex CLI. Test refreshes models. No API key needed.",
@@ -319,13 +284,12 @@ partial class Desktop
                               "the URL clears the key.",
                           "请选择视觉模型。测试会发送简短文本。保存时用 Windows 账户加密，更改地址会清空密钥。");
         Get<TextBlock>("Notice").Text =
-            Controlling
-                ? T("Select a visible app for real clicks and typing, or enter “Open AppName” to launch it. Press " +
-                    "Esc twice to stop.",
-                    "选择可见应用后可实际点击和输入。也可直接输入“打开飞书”等开始菜单应用名。连按两次 Esc 停止。")
-            : demo ? T("No screen capture or input.", "不截屏，不操作电脑。")
-                   : T("Shares the selected screen and task with the model. No clicks or typing.",
-                       "预览会向所选模型发送画面和任务，不会点击或输入。");
+            demo ? T("Offline demo · synthetic screen only.", "离线演示 · 仅使用模拟画面。")
+            : Controlling
+                ? T("Sends the primary screen to the model. Can click and type across apps. Double Esc stops the task.",
+                    "发送主屏幕给模型，可跨应用点击、输入。连按两次 Esc 停止。")
+                : T("Shares the primary screen with the model. No clicks or typing.",
+                    "将主屏幕发送给模型，只读，不会点击或输入。");
     }
 
     Profile Read()
@@ -379,9 +343,10 @@ partial class Desktop
     void SetBusy(bool value, string state)
     {
         busy = value;
-        foreach (string id in new[] { "Settings", "Target", "Run", "Prompt", "Mode" })
+        foreach (string id in new[] { "Settings", "Run", "Prompt", "Mode" })
             Get<UIElement>(id).IsEnabled = !busy;
-        Get<Button>("Stop").IsEnabled = busy;
+        Get<Button>("Stop").IsEnabled = busy || microphone != null;
+        Get<Button>("Talk").IsEnabled = !busy && !continuous;
         Get<TextBlock>("State").Text = state;
     }
 }

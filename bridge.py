@@ -121,10 +121,8 @@ async def run(data: dict) -> None:
     zh = data.get("zh", False)
     vendor, model, url, key = [data.get(k, "").strip() for k in ("vendor", "model", "url", "key")]
     control = data.get("control") is True
-    if control and (
-        vendor == "fake" or data.get("test") or not data.get("app", "").strip() or not data.get("task", "").strip()
-    ):
-        raise ValueError("Control requires a task and a visible target application")
+    if control and (vendor == "fake" or data.get("test") or not data.get("task", "").strip()):
+        raise ValueError("Control requires an explicit task and a real provider")
     cfg = Config(
         provider=vendor + ":" + model,
         decider="local",
@@ -199,6 +197,12 @@ async def run(data: dict) -> None:
                 raise RuntimeError("模型未返回文本，请检查模型 ID" if zh else "No text response. Check the model ID.")
             print("连接成功 · 模型已回复" if zh else "Model replied")
             return
+    if vendor != "fake" and not data.get("preview"):
+        spec = importlib.util.spec_from_file_location("desktop_control", Path(__file__).with_name("desktop_control.py"))
+        controller = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(controller)
+        await controller.run(cfg, data)
+        return
     hub = Hub(cfg)
     claimed = False
 
@@ -219,14 +223,12 @@ async def run(data: dict) -> None:
             "--seconds",
             "120",
             "--mode",
-            "background" if control else "dry-run",
+            "dry-run",
             "--text",
             data.get("task") or "hi",
         ]
         if vendor == "fake":
             args.append("--fake")
-        elif data.get("app"):
-            args.extend(["--private", data["app"]])
         print("正在处理任务…" if zh else "Planning…", flush=True)
         proc = await asyncio.create_subprocess_exec(
             *args,

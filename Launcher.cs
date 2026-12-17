@@ -54,18 +54,16 @@ partial class Desktop
             path.StartsWith(@"\\") || !path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
             throw new InvalidOperationException(T("Only local programs without shortcut arguments can be launched.",
                                                   "仅支持启动不带快捷方式参数的本地程序。"));
-        if (MessageBox.Show(
-                window,
-                T("Start this local program? No screen will be sent.", "启动以下本地应用？本次不会发送屏幕。") +
-                    "\n\n" + name + "\n" + path,
-                "Freefall Windows", MessageBoxButton.OKCancel, MessageBoxImage.Question,
-                MessageBoxResult.Cancel) == MessageBoxResult.OK)
+        if (new[] { "cmd.exe", "powershell.exe", "pwsh.exe", "regedit.exe", "wscript.exe", "cscript.exe" }.Contains(
+                Path.GetFileName(path), StringComparer.OrdinalIgnoreCase))
+            throw new InvalidOperationException(T("Start system tools manually.", "请手动启动系统工具。"));
         {
             using (Process.Start(
                 new ProcessStartInfo(path) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(path) }))
             {
             }
             Log(T("Launch requested · ", "已请求启动 · ") + name);
+            ShowPanel(T("Launched · ", "已启动 · ") + name, false);
             SetBusy(false, T("Completed", "已完成"));
         }
         return true;
